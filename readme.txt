@@ -123,6 +123,13 @@ https://youtu.be/36aebqdzHQw
 10. Admin bar centering tool
 
 == Changelog ==
+= 3.0.7 = // TODO:
+* Tweak: Changed Dev Debug Tools tab on Add Plugins page to "For Developers"
+* Tweak: Added SlimPress to recommended plugins
+* Fix: Add Links to Admin Bar could show only the default WordPress links on the front end after the cached menu was cleared and rebuilt, because page caches stored the front end while the cache was empty
+* Tweak: Rebuilding the cached admin menu links now purges page caches through Clear Cache Everywhere when it is active
+* Update: Added an Export Issues (JSON) button to the Security Checks tool that downloads failed checks and warnings with their details, risks and fixes
+
 = 3.0.6 =
 * Update: Added a Security Checks tool with 55 read-only checks across Public Exposure, Configuration, Users & Access, Software & Files, and Code Review, each explaining what an attacker could do and how to fix it
 * Update: Added a security score to the Security Checks tool, weighted by severity, with a notice that it is not a guarantee of security

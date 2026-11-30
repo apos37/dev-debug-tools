@@ -87,6 +87,7 @@ class SecurityChecks {
      * Constructor
      */
     private function __construct() {
+        $this->handle_export();
         add_action( 'admin_enqueue_scripts', [ $this, 'enqueue_assets' ] );
         add_action( 'wp_ajax_ddtt_security_run_check', [ $this, 'ajax_run_check' ] );
         add_action( 'wp_ajax_nopriv_ddtt_security_run_check', '__return_false' );
@@ -3798,6 +3799,123 @@ class SecurityChecks {
         </tr>
         <?php
     } // End render_row()
+
+
+    /**
+     * Failed checks and warnings from the last saved results, for export
+     *
+     * @return array
+     */
+    public static function export_data() : array {
+        $results = self::get_results();
+        $categories = self::categories();
+        $severities = self::severities();
+        $severity_order = array_keys( $severities );
+        $score = self::score();
+        $issues = [];
+
+        foreach ( self::enabled_checks() as $key => $check ) {
+            $result = $results[ $key ] ?? null;
+            if ( ! $result || ! in_array( $result[ 'status' ], [ 'fail', 'warning' ], true ) ) {
+                continue;
+            }
+
+            $severity = isset( $severities[ $result[ 'severity' ] ?? '' ] ) ? $result[ 'severity' ] : $check[ 'severity' ];
+
+            $issues[] = [
+                'check'      => $key,
+                'label'      => $check[ 'label' ],
+                'category'   => $categories[ $check[ 'category' ] ][ 'label' ] ?? $check[ 'category' ],
+                'status'     => $result[ 'status' ],
+                'severity'   => $severity,
+                'message'    => (string) $result[ 'message' ],
+                'found'      => array_values( (array) $result[ 'items' ] ),
+                'risk'       => self::plain_text( $check[ 'risk' ] ),
+                'fix'        => self::plain_text( $check[ 'fix' ] ),
+                'checked_at' => ! empty( $result[ 'time' ] ) ? wp_date( 'c', (int) $result[ 'time' ] ) : null,
+                'scheduled'  => ! empty( $result[ 'scheduled' ] ),
+            ];
+        }
+
+        usort( $issues, function( $a, $b ) use ( $severity_order ) {
+            $by_status = ( $a[ 'status' ] === 'fail' ? 0 : 1 ) <=> ( $b[ 'status' ] === 'fail' ? 0 : 1 );
+            return $by_status ?: array_search( $a[ 'severity' ], $severity_order, true ) <=> array_search( $b[ 'severity' ], $severity_order, true );
+        } );
+
+        return [
+            'about'  => [
+                'source'      => sprintf( '%s %s, Security Checks', Bootstrap::name(), Bootstrap::version() ),
+                'exported_at' => wp_date( 'c' ),
+                'contents'    => 'Failed checks and warnings from the last saved results of the enabled checks. Checks that passed, were not run, could not be verified, or are for review only are left out. "found" lists at most ' . self::MAX_ITEMS . ' entries per check; a final "and N more" entry means the list was cut off.',
+            ],
+            'site'   => [
+                'home_url'          => home_url(),
+                'wordpress_version' => get_bloginfo( 'version' ),
+                'php_version'       => PHP_VERSION,
+                'server_software'   => isset( $_SERVER[ 'SERVER_SOFTWARE' ] ) ? sanitize_text_field( wp_unslash( $_SERVER[ 'SERVER_SOFTWARE' ] ) ) : '',
+                'multisite'         => is_multisite(),
+            ],
+            'score'  => [
+                'value'   => $score[ 'value' ],
+                'counted' => $score[ 'counted' ],
+                'total'   => $score[ 'total' ],
+                'counts'  => $score[ 'counts' ],
+            ],
+            'issues' => $issues,
+        ];
+    } // End export_data()
+
+
+    /**
+     * Convert a check's HTML text to plain text, keeping code in backticks and link URLs
+     *
+     * @param string $html
+     * @return string
+     */
+    private static function plain_text( string $html ) : string {
+        $text = preg_replace( '/<code>(.*?)<\/code>/s', '`$1`', $html );
+        $text = preg_replace( '/<a\s[^>]*href="([^"]+)"[^>]*>(.*?)<\/a>/s', '$2 ($1)', $text );
+        return html_entity_decode( wp_strip_all_tags( $text ), ENT_QUOTES, 'UTF-8' );
+    } // End plain_text()
+
+
+    /**
+     * Download failed checks and warnings as JSON
+     *
+     * @return void
+     */
+    public function handle_export() : void {
+        if ( ! is_admin() || ! current_user_can( 'manage_options' ) || ! Helpers::is_dev() ) {
+            return;
+        }
+
+        if ( ! isset( $_POST[ 'ddtt_security_action' ] ) || sanitize_key( wp_unslash( $_POST[ 'ddtt_security_action' ] ) ) !== 'export' ) {
+            return;
+        }
+
+        check_admin_referer( 'ddtt_security_action', 'ddtt_security_nonce' );
+
+        $json = wp_json_encode( self::export_data(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
+        if ( ! $json ) {
+            wp_die( esc_html__( 'The results could not be exported.', 'dev-debug-tools' ) );
+        }
+
+        $host = (string) wp_parse_url( home_url(), PHP_URL_HOST );
+        $filename = sanitize_file_name( 'security-issues-' . $host . '-' . wp_date( 'Y-m-d-His' ) . '.json' );
+
+        if ( ob_get_length() ) {
+            ob_end_clean();
+        }
+
+        header( 'Content-Description: File Transfer' );
+        header( 'Content-Type: application/json; charset=utf-8' );
+        header( 'Content-Disposition: attachment; filename="' . $filename . '"' );
+        header( 'Content-Length: ' . strlen( $json ) );
+        header( 'Cache-Control: no-store' );
+
+        echo $json; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Raw JSON output required for download
+        exit;
+    } // End handle_export()
 
 
     /**

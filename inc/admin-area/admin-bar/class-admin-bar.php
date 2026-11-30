@@ -598,10 +598,15 @@ class AdminBar {
 
         $adding_links = filter_var( get_option( 'ddtt_admin_bar_add_links', true ), FILTER_VALIDATE_BOOLEAN );
         $saved_admin_menu_items = filter_var_array( get_option( 'ddtt_admin_menu_items', [] ), FILTER_SANITIZE_FULL_SPECIAL_CHARS );
-        
+
         if ( $adding_links && empty( $saved_admin_menu_items ) ) {
             $admin_menu_items = $this->fetch_admin_menu_options();
             update_option( 'ddtt_admin_menu_items', $admin_menu_items, false );
+
+            // Purge page caches that may have stored the front end without the links
+            if ( ! empty( $admin_menu_items ) && function_exists( 'cceverywhere_clear_all' ) ) {
+                cceverywhere_clear_all();
+            }
         } elseif ( ! $adding_links && ! empty( $saved_admin_menu_items ) ) {
             $this->clear_cached_admin_menu_options();
         }

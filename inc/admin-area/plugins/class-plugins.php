@@ -31,9 +31,7 @@ class Plugins {
             'broken-link-notifier',
             'clear-cache-everywhere',
             'deadbolt',
-            'do-nothing',
             'fake-user-detector',
-            'pluginrx-control-center',
             'simple-maintenance-redirect',
             'site-perspectives',
             'wcag-admin-accessibility-tools',
@@ -63,6 +61,7 @@ class Plugins {
             'post-type-switcher',
             'query-monitor',
             'redirection',
+            'slimpress',
             'string-locator',
             'user-menus',
             'user-role-editor',
@@ -322,7 +321,7 @@ class Plugins {
      * @return array Modified tabs with custom "Dev Debug Tools" tab.
      */
     public function add_plugins_tab( $tabs ) {
-        $tabs[ 'dev_debug_tools' ] = __( 'Dev Debug Tools', 'dev-debug-tools' );
+        $tabs[ 'dev_debug_tools' ] = __( 'For Developers', 'dev-debug-tools' );
         return $tabs;
     } // End add_plugins_tab()
 

@@ -14,6 +14,8 @@ $settings_url = Bootstrap::page_url( 'settings&s=security_checks' );
 $schedule = SecurityChecksCron::schedule();
 $next_run = wp_next_scheduled( SecurityChecksCron::HOOK );
 $paused = SecurityChecksCron::paused_reason();
+$score = SecurityChecks::score();
+$export_count = $score[ 'counts' ][ 'fail' ] + $score[ 'counts' ][ 'warning' ];
 ?>
 
 <div id="ddtt-page-title-section">
@@ -97,6 +99,11 @@ $paused = SecurityChecksCron::paused_reason();
                         <button id="ddtt-security-run-all" type="button" class="ddtt-button full-width" <?php disabled( empty( $checks ) ); ?>><?php esc_html_e( 'Run All Checks', 'dev-debug-tools' ); ?></button>
                         <button id="ddtt-security-stop" type="button" class="ddtt-button full-width" hidden><?php esc_html_e( 'Stop', 'dev-debug-tools' ); ?></button>
                         <button id="ddtt-security-clear" type="button" class="ddtt-button full-width" <?php disabled( empty( $results ) ); ?>><?php esc_html_e( 'Clear Results', 'dev-debug-tools' ); ?></button>
+                        <form method="post">
+                            <?php wp_nonce_field( 'ddtt_security_action', 'ddtt_security_nonce' ); ?>
+                            <input type="hidden" name="ddtt_security_action" value="export">
+                            <button id="ddtt-security-export" type="submit" class="ddtt-button full-width" title="<?php esc_attr_e( 'Downloads failed checks and warnings from the last saved results as a JSON file.', 'dev-debug-tools' ); ?>" <?php disabled( $export_count === 0 ); ?>><?php esc_html_e( 'Export Issues (JSON)', 'dev-debug-tools' ); ?></button>
+                        </form>
                         <p id="ddtt-security-progress" class="description" aria-live="polite"></p>
                     </div>
                     <p class="description">

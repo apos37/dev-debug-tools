@@ -94,6 +94,8 @@ jQuery( document ).ready( function( $ ) {
             return `<span class="ddtt-security-status" data-status="${status}">${i18n.statuses[ status ]}: ${counts[ status ]}</span>`;
         } ).join( ' ' );
 
+        $( '#ddtt-security-export' ).prop( 'disabled', ! counts.fail && ! counts.warning );
+
         const score = calculateScore();
         const scoreText = score ? `${score.value}%` : '\u2014';
         let basis = '';
