@@ -407,34 +407,59 @@ class FileEditor {
 
 
     /**
+     * Get the stored snippet data, migrating the old order-only format.
+     * Removed defaults are now tracked directly so new default snippets show up on sites that already saved custom snippets.
+     *
+     * @return array
+     */
+    private function get_snippet_storage() : array {
+        $stored = get_option( $this->option_key, [] );
+        $stored = is_array( $stored ) ? $stored : [];
+
+        $storage = [
+            'order'   => isset( $stored[ 'order' ] ) && is_array( $stored[ 'order' ] ) ? $stored[ 'order' ] : [],
+            'custom'  => isset( $stored[ 'custom' ] ) && is_array( $stored[ 'custom' ] ) ? $stored[ 'custom' ] : [],
+            'removed' => isset( $stored[ 'removed' ] ) && is_array( $stored[ 'removed' ] ) ? $stored[ 'removed' ] : null,
+        ];
+
+        if ( $storage[ 'removed' ] === null ) {
+            $storage[ 'removed' ] = [];
+
+            // Security header snippets did not exist when the order list was saved, so they were never removed
+            if ( ! empty( $storage[ 'order' ] ) ) {
+                $missing = array_diff( array_keys( $this->class_name::snippets() ), $storage[ 'order' ] );
+                $storage[ 'removed' ] = array_values( array_filter( $missing, function( $key ) {
+                    return strpos( $key, 'header_' ) !== 0;
+                } ) );
+            }
+
+            if ( ! empty( $stored ) ) {
+                update_option( $this->option_key, $storage );
+            }
+        }
+
+        return $storage;
+    } // End get_snippet_storage()
+
+
+    /**
      * Get all snippets.
      *
      * @return array
      */
     public function get_all_snippets() : array {
-        $custom_snippets = get_option( $this->option_key, [] );
-        $custom_snippets[ 'order' ]  = isset( $custom_snippets[ 'order' ] ) ? $custom_snippets[ 'order' ] : [];
-        $custom_snippets[ 'custom' ] = isset( $custom_snippets[ 'custom' ] ) ? $custom_snippets[ 'custom' ] : [];
-        $sanitized_snippets  = array_map( [ $this->class_name, 'sanitize_existing_snippet' ], $custom_snippets[ 'custom' ] );
+        $storage = $this->get_snippet_storage();
+        $sanitized_snippets = array_map( [ $this->class_name, 'sanitize_existing_snippet' ], $storage[ 'custom' ] );
+        $default_snippets = array_diff_key( $this->class_name::snippets(), array_flip( $storage[ 'removed' ] ) );
 
-        $default_snippets = $this->class_name::snippets();
-
-        // Only filter defaults if order array is not empty
-        if ( ! empty( $custom_snippets[ 'order' ] ) ) {
-            $default_snippets = array_filter( $default_snippets, function( $key ) use ( $custom_snippets ) {
-                return in_array( $key, $custom_snippets[ 'order' ], true );
-            }, ARRAY_FILTER_USE_KEY );
-        }
-
-        // Merge filtered defaults with sanitized custom snippets
-        $snippets = array_merge( $default_snippets, $sanitized_snippets );
-
-        return $snippets;
+        return array_merge( $default_snippets, $sanitized_snippets );
     } // End get_all_snippets()
 
 
     /**
      * Render the snippets manager
+     * 
+     * @param string $raw_contents The raw file contents to extract snippets from.
      */
     private function render_snippets_manager( $raw_contents ) {
         // Get all the snippets
@@ -547,7 +572,7 @@ class FileEditor {
     /**
      * Get file data
      *
-     * @param string $file The file path.
+     * @param string $raw_contents The raw file contents.
      * @return array
      */
     public function get_file_info( $raw_contents ) {
@@ -591,7 +616,7 @@ class FileEditor {
     /**
      * Render file information
      *
-     * @param array $path The file path information.
+     * @param string $raw_contents The raw file contents.
      */
     public function render_file_info( $raw_contents ) {
         $file_data = $this->get_file_info( $raw_contents );
@@ -768,7 +793,9 @@ class FileEditor {
     /**
      * Render the file viewer
      *
-     * @param array $meta_viewer_customizations Customizations for the metadata viewer.
+     * @param string $raw_contents The raw file contents.
+     * @param array $viewer_customizations Customizations for the viewer.
+     * @param bool $rerender_viewer_only Whether to only re-render the viewer.
      */
     public function render_file_viewer( $raw_contents, $viewer_customizations = [], $rerender_viewer_only = false ) {
         $raw_editor_contents = $raw_contents;
@@ -796,7 +823,8 @@ class FileEditor {
         <section id="ddtt-file-editor-section">
             <?php $this->render_file_info( $raw_contents ); ?>
 
-            <pre id="ddtt-current-view" class="ddtt-code-block" style="background: <?php echo esc_attr( $background ); ?>; color: <?php echo esc_attr( $text_quotes ); ?>; overflow-x: auto; overflow-y: hidden;"><?php echo wp_kses_post( $formatted_content ); ?></pre>
+            <?php $ignored_label = $this->ignored_label(); ?>
+            <pre id="ddtt-current-view" class="ddtt-code-block<?php echo $ignored_label ? ' ddtt-file-ignored' : ''; ?>" data-ignored-label="<?php echo esc_attr( $ignored_label ); ?>" style="background: <?php echo esc_attr( $background ); ?>; color: <?php echo esc_attr( $text_quotes ); ?>; overflow-x: auto; overflow-y: hidden;"><?php echo wp_kses_post( $formatted_content ); ?></pre>
 
             <div id="ddtt-editor-errors"></div>
             <div id="ddtt-raw-editor-cont" style="display: none;">
@@ -816,6 +844,26 @@ class FileEditor {
         </section>
         <?php
     } // End render_file_viewer()
+
+
+    /**
+     * Get the tool's page warnings.
+     *
+     * @return array Warning messages; may contain links.
+     */
+    public function page_warnings() : array {
+        return method_exists( $this->class_name, 'page_warnings' ) ? $this->class_name::page_warnings() : [];
+    } // End page_warnings()
+
+
+    /**
+     * Get the label shown when the server ignores the file.
+     *
+     * @return string Empty if the file is used.
+     */
+    public function ignored_label() : string {
+        return method_exists( $this->class_name, 'ignored_label' ) ? $this->class_name::ignored_label() : '';
+    } // End ignored_label()
 
 
     /**
@@ -853,6 +901,8 @@ class FileEditor {
                 'db_credentials_missing' => __( 'Cannot test database connection; credentials missing.', 'dev-debug-tools' ),
                 'missing_constants'      => __( 'Missing required items: ', 'dev-debug-tools' ),
                 'check_line'             => __( 'Check line: ', 'dev-debug-tools' ),
+                'warnings_heading'       => __( 'Review these before saving. They often point to a mistake, but some are intentional.', 'dev-debug-tools' ),
+                'save_anyway'            => __( 'Save Anyway', 'dev-debug-tools' ),
                 'label_placeholder'      => __( 'Label', 'dev-debug-tools' ),
                 'desc_placeholder'       => __( 'Description', 'dev-debug-tools' ),
                 'prefix_define'          => __( 'define', 'dev-debug-tools' ),
@@ -986,6 +1036,28 @@ class FileEditor {
 
 
     /**
+     * Normalize validate_file() results. Older validators return a flat list of errors.
+     *
+     * @param array $result Validation result.
+     * @return array
+     */
+    private static function normalize_validation( $result ) : array {
+        if ( ! is_array( $result ) ) {
+            return [ 'errors' => [], 'warnings' => [] ];
+        }
+
+        if ( ! array_key_exists( 'errors', $result ) && ! array_key_exists( 'warnings', $result ) ) {
+            return [ 'errors' => array_values( $result ), 'warnings' => [] ];
+        }
+
+        return [
+            'errors'   => isset( $result[ 'errors' ] ) && is_array( $result[ 'errors' ] ) ? array_values( $result[ 'errors' ] ) : [],
+            'warnings' => isset( $result[ 'warnings' ] ) && is_array( $result[ 'warnings' ] ) ? array_values( $result[ 'warnings' ] ) : [],
+        ];
+    } // End normalize_validation()
+
+
+    /**
      * Handle AJAX request to save edits
      *
      * @return void
@@ -1035,10 +1107,11 @@ class FileEditor {
             $type = 'content';
         }
 
-        // Always clean up the temp file when the script exits
+        // Clean up the temp file when the script exits, unless it is kept so warnings can be acknowledged and saved
+        $keep_temp = false;
         if ( $type === 'temp' || $type === 'content' ) {
-            register_shutdown_function( function() use ( $temp_file ) {
-                if ( file_exists( $temp_file ) ) {
+            register_shutdown_function( function() use ( $temp_file, &$keep_temp ) {
+                if ( ! $keep_temp && file_exists( $temp_file ) ) {
                     wp_delete_file( $temp_file );
                 }
             } );
@@ -1064,12 +1137,14 @@ class FileEditor {
             wp_send_json_error( [ 'errors' => $errors ] );
         }
 
-        // --- 3. Check for errors ---
+        // --- 3. Check for errors and warnings ---
+        $warnings = [];
         $syntax_checker = filter_var( get_option( 'ddtt_syntax_checker', true ), FILTER_VALIDATE_BOOLEAN );
         if ( $syntax_checker ) {
             try {
-                $validation_errors = $this->class_name::validate_file( $content, $temp_file );
-                $errors = array_merge( $errors, $validation_errors );
+                $validation = self::normalize_validation( $this->class_name::validate_file( $content, $temp_file ) );
+                $errors = array_merge( $errors, $validation[ 'errors' ] );
+                $warnings = $validation[ 'warnings' ];
             } catch ( \Throwable $e ) {
                 apply_filters( 'ddtt_log_error', 'ajax_save_edits', $e, [ 'step' => 'validation', 'filename' => $temp_file ] );
                 wp_send_json_error( [ 'errors' => [ $e->getMessage() ] ] );
@@ -1079,6 +1154,15 @@ class FileEditor {
             apply_filters( 'ddtt_log_error', 'ajax_save_edits', 'Syntax checking is disabled in settings. Skipping validation step.', [ 'step' => 'validation_skipped' ] );
         }
 
+        $ignore_warnings = isset( $_POST[ 'ignore_warnings' ] ) && filter_var( wp_unslash( $_POST[ 'ignore_warnings' ] ), FILTER_VALIDATE_BOOLEAN );
+        if ( empty( $errors ) && ! empty( $warnings ) ) {
+            if ( ! $ignore_warnings ) {
+                $keep_temp = ( $type === 'temp' );
+                wp_send_json_error( [ 'errors' => [], 'warnings' => $warnings ] );
+            }
+            apply_filters( 'ddtt_log_error', 'ajax_save_edits', 'Saved with warnings acknowledged.', [ 'step' => 'warnings_ignored', 'filename' => $this->filename, 'warnings' => $warnings ] );
+        }
+
         // --- 4. No errors, proceed to override ---
         if ( empty( $errors ) ) {
 
@@ -1086,8 +1170,12 @@ class FileEditor {
             $backup_file = $this->get_backup_file_path();
             if ( copy( $this->abspath, $backup_file ) ) {
 
-                // Backup succeeded, now override the original file
-                if ( $wp_filesystem->move( $temp_file, $this->abspath, true ) ) {
+                // Backup succeeded, now override the original file. Restoring a backup copies it so the backup is kept.
+                $replaced = $type === 'backup'
+                    ? $wp_filesystem->copy( $temp_file, $this->abspath, true, FS_CHMOD_FILE )
+                    : $wp_filesystem->move( $temp_file, $this->abspath, true );
+
+                if ( $replaced ) {
 
                     // Flush WordPress cache
                     if ( function_exists( 'wp_cache_flush' ) ) {
@@ -1096,15 +1184,16 @@ class FileEditor {
 
                 } else {
                     $errors[] = __( 'Could not override file. Check file permissions.', 'dev-debug-tools' );
-                    wp_delete_file( $temp_file );
                 }
 
             } else {
                 $errors[] = __( 'Could not create backup of file. Check file permissions.', 'dev-debug-tools' );
-                wp_delete_file( $temp_file );
             }
 
-        } else {
+        }
+
+        // Never delete the backup being restored
+        if ( $type !== 'backup' && file_exists( $temp_file ) ) {
             wp_delete_file( $temp_file );
         }
 
@@ -1329,8 +1418,8 @@ class FileEditor {
 
         // Gather all existing snippets
         $default_snippets = $this->class_name::snippets();
-        $custom_snippets = get_option( $this->option_key, [] );
-        $existing_snippets = array_merge( $custom_snippets, $default_snippets );
+        $custom_snippets = $this->get_snippet_storage();
+        $existing_snippets = array_merge( $custom_snippets[ 'custom' ], $default_snippets );
 
         // Collect all variables across existing snippets
         $snippet_key = $this->class_name::does_snippet_key_exist( $existing_snippets, $snippet );
@@ -1342,11 +1431,6 @@ class FileEditor {
         // Let's detect it if it's already on the file
         $raw_contents = Helpers::get_file_contents( 'wp-config.php' );
         $snippet_exists = $this->class_name::does_snippet_exist_in_content( $raw_contents, $snippet );
-
-        // Save the core snippets in this list so we can track removals and prep for sorting in the future
-        if ( ! isset( $custom_snippets[ 'order' ] ) ) {
-            $custom_snippets[ 'order' ] = array_keys( $default_snippets );
-        }
 
         // Add the custom key to the order as well
         if ( ! in_array( $key, $custom_snippets[ 'order' ], true ) ) {
@@ -1394,24 +1478,16 @@ class FileEditor {
             wp_send_json_error();
         }
 
-        $custom_snippets = filter_var_array( get_option( $this->option_key, [] ), FILTER_SANITIZE_SPECIAL_CHARS );
-        $order  = isset( $custom_snippets[ 'order' ] ) && is_array( $custom_snippets[ 'order' ] ) ? $custom_snippets[ 'order' ] : [];
-        $custom = isset( $custom_snippets[ 'custom' ] ) && is_array( $custom_snippets[ 'custom' ] ) ? $custom_snippets[ 'custom' ] : [];
+        $storage = $this->get_snippet_storage();
+        $storage[ 'order' ] = array_values( array_diff( $storage[ 'order' ], [ $key ] ) );
 
-        if ( empty( $order ) ) {
-            $defaults = array_keys( $this->class_name::snippets() );
-            $custom_keys = array_keys( $custom );
-            $order = array_merge( $defaults, $custom_keys );
-            $order = array_unique( $order );
+        if ( isset( $storage[ 'custom' ][ $key ] ) ) {
+            unset( $storage[ 'custom' ][ $key ] );
+        } elseif ( array_key_exists( $key, $this->class_name::snippets() ) && ! in_array( $key, $storage[ 'removed' ], true ) ) {
+            $storage[ 'removed' ][] = $key;
         }
 
-        $order = array_values( array_diff( $order, [ $key ] ) );
-        unset( $custom[ $key ] );
-
-        update_option( $this->option_key, [
-            'order'  => $order,
-            'custom' => $custom
-        ] );
+        update_option( $this->option_key, $storage );
 
         wp_send_json_success();
     } // End ajax_delete_snippet()

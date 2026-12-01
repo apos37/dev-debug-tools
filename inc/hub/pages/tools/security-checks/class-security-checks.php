@@ -30,7 +30,7 @@ class SecurityChecks {
      *
      * @var int
      */
-    const TIMEOUT = 5;
+    const TIMEOUT = 10;
 
 
     /**
@@ -236,7 +236,18 @@ class SecurityChecks {
                 'category' => 'exposure',
                 'severity' => 'low',
                 'risk'     => __( 'Without these headers, other sites can frame your pages to trick visitors into clicking things, browsers may run uploaded files as scripts, and visitors can be downgraded to HTTP.', 'dev-debug-tools' ),
-                'fix'      => __( 'Add the missing headers in your server config, CDN, or with the <code>send_headers</code> hook.', 'dev-debug-tools' ),
+                'fix'      => Helpers::is_nginx()
+                    ? sprintf(
+                        /* translators: %s: wp-config tool URL */
+                        __( 'This server runs nginx, which ignores .htaccess. Add only the missing headers with the security header snippets in the <a href="%s">wp-config</a> tool, or ask your host to add them to the nginx config.', 'dev-debug-tools' ),
+                        Bootstrap::tool_url( 'wpconfig' )
+                    )
+                    : sprintf(
+                        /* translators: 1: htaccess tool URL, 2: wp-config tool URL */
+                        __( 'Add the missing headers with the "Add Security Headers" snippet in the <a href="%1$s">htaccess</a> tool, or add only the missing ones with the security header snippets in the <a href="%2$s">wp-config</a> tool.', 'dev-debug-tools' ),
+                        Bootstrap::tool_url( 'htaccess' ),
+                        Bootstrap::tool_url( 'wpconfig' )
+                    ),
                 'callback' => [ self::class, 'check_security_headers' ],
             ],
             'https' => [

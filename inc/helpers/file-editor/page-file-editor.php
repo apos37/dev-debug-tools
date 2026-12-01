@@ -39,7 +39,7 @@ $backups = $editor->get_backups();
 
             if ( $syntax_checker ) {
                 /* translators: %s: URL of the config files settings page. */
-                $syntax_message = __( 'This tool checks for syntax errors and requirements before saving, but you should still review your edits carefully. If you are experiencing issues with the syntax checker and know what you\'re doing, you can disable it temporarily in the config files <a href="%s">settings</a>. However, use at your own risk.', 'dev-debug-tools' );
+                $syntax_message = __( 'This tool checks your edits before saving. Errors block the save; warnings can be reviewed and saved anyway. You should still review your edits carefully. If the checker blocks a change you know is correct, you can disable it temporarily in the config files <a href="%s">settings</a>. However, use at your own risk.', 'dev-debug-tools' );
                 echo wp_kses_post( sprintf( $syntax_message, esc_url( Bootstrap::page_url( 'settings&s=config_files' ) ) ) );
             }
             ?>
@@ -50,6 +50,10 @@ $backups = $editor->get_backups();
                 /* translators: %s: URL of the config files settings page. */
                 $disabled_message = __( 'Note: Syntax checking is currently disabled. Be extra careful when making changes. To re-enable it, go to the config files <a href="%s">settings</a>.', 'dev-debug-tools' );
                 echo '<div class="ddtt-warning-message"><strong><em>' . wp_kses_post( sprintf( $disabled_message, esc_url( Bootstrap::page_url( 'settings&s=config_files' ) ) ) ) . '</em></strong></div>';
+            }
+            
+            foreach ( $editor->page_warnings() as $page_warning ) {
+                echo '<div class="ddtt-warning-message"><strong><em>' . wp_kses_post( $page_warning ) . '</em></strong></div>';
             }
             ?>
         </p>

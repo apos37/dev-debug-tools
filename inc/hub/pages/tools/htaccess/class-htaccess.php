@@ -18,9 +18,18 @@ class Htaccess {
     public static function snippets() : array {
         // Vars
         $domain     = wp_parse_url( home_url(), PHP_URL_HOST );
-        $server_ip = Helpers::get_server_ip() ?: '127.0.0.1';
+        $debug_log_ips = array_unique( array_filter( [ '127.0.0.1', Helpers::get_server_ip() ] ) );
         $admin_path = trim( wp_parse_url( admin_url(), PHP_URL_PATH ), '/' );
         $includes_path = basename( includes_url() ) . '/';
+
+        // Security headers, except HSTS which has its own snippet
+        $headers = Helpers::security_headers();
+        $header_lines = [];
+        foreach ( $headers as $name => $header ) {
+            if ( $name !== 'Strict-Transport-Security' ) {
+                $header_lines[] = self::header_line( $name, $header[ 'value' ] );
+            }
+        }
 
         // Add the snippets
         $snippets = [
@@ -58,36 +67,28 @@ class Htaccess {
             ],
             'debuglog_private' => [
                 'label' => __( 'Prevent Debug.log from Being Public', 'dev-debug-tools' ),
-                'lines' => [
-                    '<Files "debug.log">',
-                    'Require all denied',
-                    'Require ip 127.0.0.1',
-                    'Require ip ' . $server_ip,
-                    '</Files>',
-                ],
+                'lines' => array_merge(
+                    [ '<Files "debug.log">', 'Require all denied' ],
+                    array_map( function( $ip ) {
+                        return 'Require ip ' . $ip;
+                    }, $debug_log_ips ),
+                    [ '</Files>' ]
+                ),
                 'desc' => __( 'Restricts access to the <code>debug.log</code> file within your WordPress installation, enhancing security. This is highly recommended, especially if you have enabled debugging on your <code>wp-config.php</code> file. Only authorized IP addresses (localhost and hosting server) can view the log file. Unauthorized users won\'t be able to access sensitive debugging information.', 'dev-debug-tools' )
             ],
             'security_headers' => [
                 'label' => __( 'Add Security Headers', 'dev-debug-tools' ),
-                'lines' => [
-                    '<IfModule mod_headers.c>',
-                    'Header always set X-Content-Type-Options "nosniff"',
-                    'Header always set X-Frame-Options "SAMEORIGIN"',
-                    'Header always set Content-Security-Policy "frame-ancestors \'self\'"',
-                    'Header always set Referrer-Policy "strict-origin-when-cross-origin"',
-                    'Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"',
-                    '</IfModule>',
-                ],
-                'desc' => __( 'Adds headers that tell browsers how to treat your site. <code>X-Content-Type-Options</code> stops browsers from running uploaded files as scripts. <code>X-Frame-Options</code> and <code>frame-ancestors</code> stop other sites from loading your pages in a frame to trick visitors into clicking things. <code>Referrer-Policy</code> keeps full URLs from being sent to other sites. <code>Permissions-Policy</code> blocks the camera, microphone, and location for every page. Remove <code>geolocation=()</code> if your site uses the visitor\'s location, such as a store finder, and add your other domains to <code>frame-ancestors</code> if they embed your pages in an iframe. If your host or CDN already sends any of these headers, remove those lines here so they are not sent twice.', 'dev-debug-tools' )
+                'lines' => array_merge( [ '<IfModule mod_headers.c>' ], $header_lines, [ '</IfModule>' ] ),
+                'desc'  => __( 'Adds headers that tell browsers how to treat your site. <code>X-Content-Type-Options</code> stops browsers from running uploaded files as scripts. <code>X-Frame-Options</code> and <code>frame-ancestors</code> stop other sites from loading your pages in a frame to trick visitors into clicking things. <code>Referrer-Policy</code> keeps full URLs from being sent to other sites. <code>Permissions-Policy</code> blocks the camera, microphone, and location for every page. Remove <code>geolocation=()</code> if your site uses the visitor\'s location, such as a store finder, and add your other domains to <code>frame-ancestors</code> if they embed your pages in an iframe. If your host or CDN already sends any of these headers, remove those lines here so they are not sent twice.', 'dev-debug-tools' )
             ],
             'hsts' => [
                 'label' => __( 'Force HTTPS in Browsers (HSTS)', 'dev-debug-tools' ),
                 'lines' => [
                     '<IfModule mod_headers.c>',
-                    'Header always set Strict-Transport-Security "max-age=31536000"',
+                    self::header_line( 'Strict-Transport-Security', $headers[ 'Strict-Transport-Security' ][ 'value' ] ),
                     '</IfModule>',
                 ],
-                'desc' => __( 'Tells browsers to only connect to your site over HTTPS for one year, so visitors cannot be downgraded to an unencrypted connection. Only add this once HTTPS works on every page. Browsers that have seen the header will refuse to load the site over HTTP until it expires, even if you remove it. To test first, change <code>31536000</code> to <code>300</code> (five minutes), then raise it once everything works.', 'dev-debug-tools' )
+                'desc'  => $headers[ 'Strict-Transport-Security' ][ 'desc' ]
             ],
             'redirect_https' => [
                 'label' => __( 'Redirect http:// to https://', 'dev-debug-tools' ),
@@ -263,6 +264,48 @@ class Htaccess {
 
 
     /**
+     * Build an Apache header line.
+     *
+     * @param string $name  Header name.
+     * @param string $value Header value.
+     * @return string
+     */
+    public static function header_line( $name, $value ) : string {
+        return 'Header always set ' . $name . ' "' . $value . '"';
+    } // End header_line()
+
+
+    /**
+     * Warnings shown in the page header.
+     *
+     * @return array Warning messages; may contain links.
+     */
+    public static function page_warnings() : array {
+        if ( ! Helpers::is_nginx() ) {
+            return [];
+        }
+
+        return [
+            sprintf(
+                /* translators: %s: wp-config tool URL */
+                __( 'This server runs nginx, which ignores .htaccess files, so changes saved here have no effect. Security headers can be sent from the <a href="%s">wp-config</a> tool instead. Rules that block files or redirect requests must go in the nginx config, which your host manages.', 'dev-debug-tools' ),
+                Bootstrap::tool_url( 'wpconfig' )
+            ),
+        ];
+    } // End page_warnings()
+
+
+    /**
+     * Label shown over the current file view when the server ignores the file.
+     *
+     * @return string Empty if the file is used.
+     */
+    public static function ignored_label() : string {
+        return Helpers::is_nginx() ? __( 'Ignored by nginx', 'dev-debug-tools' ) : '';
+    } // End ignored_label()
+
+
+    /**
      * Sanitize a single snippet array.
      *
      * @param array $snippet Snippet data to sanitize.
@@ -401,6 +444,7 @@ class Htaccess {
      * Get the current code lines for a specific line.
      *
      * @param array $lines The line data.
+     * @param array $current_blocks The current blocks of code to compare against.
      * @return array
      */
     public static function get_current_code_lines( $lines, $current_blocks ) : array {
@@ -419,7 +463,7 @@ class Htaccess {
                 return $line;
             }, $lines );
 
-            return $lines;
+            return self::remove_repeated_lines( $lines );
         };
 
         $lines_cleaned = $normalize_lines( $lines );
@@ -430,7 +474,7 @@ class Htaccess {
 
             if ( $block_to_compare === $lines_cleaned ) {
                 $detected = true;
-                $current_code = array_values(
+                $current_code = self::remove_repeated_lines(
                     array_filter( $block_normalized, fn( $line ) => trim( $line ) !== '' && strpos( ltrim( $line ), '#' ) !== 0 )
                 );
                 break;
@@ -449,6 +493,23 @@ class Htaccess {
 
 
     /**
+     * Drop a line that repeats the line right before it, such as a doubled Require ip line.
+     *
+     * @param array $lines Lines.
+     * @return array
+     */
+    public static function remove_repeated_lines( $lines ) : array {
+        $unique = [];
+        foreach ( $lines as $line ) {
+            if ( empty( $unique ) || end( $unique ) !== $line ) {
+                $unique[] = $line;
+            }
+        }
+        return $unique;
+    } // End remove_repeated_lines()
+
+
+    /**
      * Redact sensitive content in the raw .htaccess file contents.
      *
      * @param string $raw_contents The raw file contents.
@@ -462,9 +523,9 @@ class Htaccess {
         $raw_contents = preg_replace_callback(
             '/\b((?:\d{1,3}\.){3}\d{1,3})\b|([a-f0-9:]+:+[a-f0-9]+)/i',
             function( $matches ) use ( &$sensitive_values ) {
-                $ip = $matches[1] ?: $matches[2];
-                $sensitive_values[ $ip ] = $ip;
-                return '__DDTT_REDACT_IP__';
+                $placeholder = '__DDTT_REDACT_IP_' . count( $sensitive_values ) . '__';
+                $sensitive_values[ $placeholder ] = $matches[0];
+                return $placeholder;
             },
             $raw_contents
         );
@@ -473,8 +534,8 @@ class Htaccess {
         if ( $domain ) {
             $raw_contents = preg_replace_callback(
                 '/\b' . preg_quote( $domain, '/' ) . '\b/i',
-                function( $matches ) use ( &$sensitive_values, $domain ) {
-                    $sensitive_values[ $domain ] = $domain;
+                function( $matches ) use ( &$sensitive_values ) {
+                    $sensitive_values[ '__DDTT_REDACT_DOMAIN__' ] = $matches[0];
                     return '__DDTT_REDACT_DOMAIN__';
                 },
                 $raw_contents
@@ -496,32 +557,16 @@ class Htaccess {
      * @return string
      */
     public static function unredact_content( $highlighted_content, $sensitive_values ) {
-        // Unredact IP addresses
-        if ( ! empty( $sensitive_values ) ) {
-            foreach ( $sensitive_values as $key => $value ) {
-                if ( filter_var( $key, FILTER_VALIDATE_IP ) ) {
-                    $highlighted_content = str_replace(
-                        '__DDTT_REDACT_IP__',
-                        '<i class="ddtt-redact">' . esc_html( $value ) . '</i>',
-                        $highlighted_content
-                    );
-                }
-            }
-            // Unredact domain
-            if ( isset( $sensitive_values[ wp_parse_url( home_url(), PHP_URL_HOST ) ] ) ) {
-                $highlighted_content = str_replace(
-                    '__DDTT_REDACT_DOMAIN__',
-                    '<i class="ddtt-redact">' . esc_html( $sensitive_values[ wp_parse_url( home_url(), PHP_URL_HOST ) ] ) . '</i>',
-                    $highlighted_content
-                );
-            }
+        foreach ( $sensitive_values as $placeholder => $value ) {
+            $highlighted_content = str_replace( $placeholder, '<i class="ddtt-redact">' . esc_html( $value ) . '</i>', $highlighted_content );
         }
         return $highlighted_content;
     } // End unredact_content()
 
 
     /**
-     * Validate the content string and return an array of errors.
+     * Validate the content string.
+     * Errors block the save. Warnings can be reviewed and saved anyway.
      *
      * @param string $content The file content.
      * @param string $temp_file The temporary file path.
@@ -530,64 +575,104 @@ class Htaccess {
      */
     public static function validate_file( $content, $temp_file ) : array {
         $errors = [];
+        $warnings = [];
 
-        // --- 1. Minimum required check ---
-        // Check for at least one RewriteEngine or IfModule block
-        if (
-            stripos( $content, 'RewriteEngine' ) === false &&
-            stripos( $content, '<IfModule' ) === false
-        ) {
-            $errors[] = __( 'No RewriteEngine or IfModule block detected. Most .htaccess files require these.', 'dev-debug-tools' );
-        }
-
-        // Check for # BEGIN WordPress and # END WordPress comments
-        if (
-            stripos( $content, '# BEGIN WordPress' ) === false ||
-            stripos( $content, '# END WordPress' ) === false
-        ) {
-            $errors[] = __( 'Missing required # BEGIN WordPress or # END WordPress comment block.', 'dev-debug-tools' );
-        }
-
-        // --- 2. Check for invalid characters ---
+        // --- 1. Invalid characters ---
         if ( preg_match( '/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $content ) ) {
             $errors[] = __( 'Invalid control characters detected in .htaccess file.', 'dev-debug-tools' );
         }
 
-        // --- 3. Check for duplicate blocks ---
-        $snippets = self::extract_snippets_from_content( $content );
+        // --- 2. Every opening container such as <IfModule> must be closed, or the server returns a 500 error ---
+        $container_error = self::find_unbalanced_container( $content );
+        if ( $container_error ) {
+            $errors[] = $container_error;
+        }
+
+        // --- 3. WordPress block ---
+        if ( stripos( $content, '# BEGIN WordPress' ) === false || stripos( $content, '# END WordPress' ) === false ) {
+            $warnings[] = __( 'The # BEGIN WordPress and # END WordPress block is missing. Without it, pretty permalinks stop working on Apache and LiteSpeed. Saving permalinks in Settings > Permalinks adds it back.', 'dev-debug-tools' );
+        }
+
+        // --- 4. Duplicate blocks ---
         $seen_blocks = [];
-        foreach ( $snippets as $block ) {
+        foreach ( self::extract_snippets_from_content( $content ) as $block ) {
             $block_str = implode( "\n", $block );
             if ( in_array( $block_str, $seen_blocks, true ) ) {
-                $errors[] = __( 'Duplicate snippet block detected.', 'dev-debug-tools' );
+                $warnings[] = __( 'Duplicate snippet block detected.', 'dev-debug-tools' );
             } else {
                 $seen_blocks[] = $block_str;
             }
         }
 
-        // --- 4. Check for syntax errors using Apache's configtest if available ---
-        // This is optional and only works if shell_exec and apache2ctl are available
-        if ( function_exists( 'shell_exec' ) && trim( (string) shell_exec( 'which apache2ctl' ) ) ) {
-            $tmp_htaccess = tempnam( sys_get_temp_dir(), 'htaccess_' );
-            file_put_contents( $tmp_htaccess, $content );
-            $output = shell_exec( 'apache2ctl -t -f ' . escapeshellarg( $tmp_htaccess ) . ' 2>&1' );
-            if ( $output && stripos( $output, 'Syntax OK' ) === false ) {
-                $errors[] = __( 'Apache configtest failed: ', 'dev-debug-tools' ) . esc_html( $output );
-            }
-            wp_delete_file( $tmp_htaccess );
-        }
-
-        // --- 5. Additional checks ---
-        $forbidden = [ 'php_flag', 'Options +Indexes', 'AddType', 'AddHandler', 'SetHandler' ];
-        foreach ( $forbidden as $directive ) {
-            if ( stripos( $content, $directive ) !== false ) {
-                // Translators: %s: Forbidden directive name.
-                $errors[] = sprintf( __( 'Forbidden directive detected: %s', 'dev-debug-tools' ), esc_html( $directive ) );
+        // --- 5. Directives that are sometimes needed but often break sites ---
+        $review = [
+            'php_flag'        => __( 'causes a 500 error on servers that run PHP as FPM or CGI.', 'dev-debug-tools' ),
+            'php_value'       => __( 'causes a 500 error on servers that run PHP as FPM or CGI.', 'dev-debug-tools' ),
+            'Options +Indexes' => __( 'lists the files in any folder without an index file.', 'dev-debug-tools' ),
+            'AddType'         => __( 'can make the server run uploaded files as code. Hosts sometimes add it to pick a PHP version.', 'dev-debug-tools' ),
+            'AddHandler'      => __( 'can make the server run uploaded files as code. Hosts sometimes add it to pick a PHP version.', 'dev-debug-tools' ),
+            'SetHandler'      => __( 'can make the server run uploaded files as code. Hosts sometimes add it to pick a PHP version.', 'dev-debug-tools' ),
+        ];
+        foreach ( $review as $directive => $reason ) {
+            if ( preg_match( '/^\s*' . preg_quote( $directive, '/' ) . '\b/mi', $content ) ) {
+                /* translators: 1: directive name, 2: reason */
+                $warnings[] = sprintf( __( '<code>%1$s</code> %2$s', 'dev-debug-tools' ), esc_html( $directive ), $reason );
             }
         }
 
-        return $errors;
+        return [
+            'errors'   => $errors,
+            'warnings' => $warnings,
+        ];
     } // End validate_file()
+
+
+    /**
+     * Find the first opening or closing container tag without a match.
+     *
+     * @param string $content The file content.
+     * @return array|null
+     */
+    public static function find_unbalanced_container( $content ) : ?array {
+        $stack = [];
+
+        foreach ( preg_split( "/\r\n|\n|\r/", $content ) as $i => $line ) {
+            $line = trim( $line );
+            if ( $line === '' || $line[0] === '#' ) {
+                continue;
+            }
+
+            if ( preg_match( '/^<\/\s*([A-Za-z]+)\s*>/', $line, $match ) ) {
+                $name = strtolower( $match[1] );
+                $open = end( $stack );
+                if ( ! $open || $open[ 'name' ] !== $name ) {
+                    return [
+                        /* translators: %s: tag name */
+                        'message' => sprintf( __( 'Closing <code>&lt;/%s&gt;</code> has no matching opening tag.', 'dev-debug-tools' ), esc_html( $match[1] ) ),
+                        'line'    => $i + 1,
+                    ];
+                }
+                array_pop( $stack );
+            } elseif ( preg_match( '/^<([A-Za-z]+)[\s>]/', $line, $match ) ) {
+                $stack[] = [
+                    'name' => strtolower( $match[1] ),
+                    'tag'  => $match[1],
+                    'line' => $i + 1,
+                ];
+            }
+        }
+
+        if ( ! empty( $stack ) ) {
+            $open = end( $stack );
+            return [
+                /* translators: %s: tag name */
+                'message' => sprintf( __( 'Opening <code>&lt;%s&gt;</code> is never closed.', 'dev-debug-tools' ), esc_html( $open[ 'tag' ] ) ),
+                'line'    => $open[ 'line' ],
+            ];
+        }
+
+        return null;
+    } // End find_unbalanced_container()
 
 
     /**

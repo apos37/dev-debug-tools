@@ -311,11 +311,10 @@ class Metadata {
 
 
     /**
-     * Get the object ID based on the subsection and object.
+     * Get the Metadata tool lookup URL for a user.
      *
-     * @param string $subsection The current subsection.
-     * @param object $object The object being inspected.
-     * @return int|string
+     * @param int $user_id The user ID to look up.
+     * @return string
      */
     public static function user_lookup_url( $user_id ) : string {
         $nonce = wp_create_nonce( 'ddtt_metadata_lookup' );

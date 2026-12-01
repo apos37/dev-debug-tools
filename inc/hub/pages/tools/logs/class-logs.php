@@ -463,7 +463,8 @@ class Logs {
     /**
      * Render file information
      *
-     * @param array $path The file path information.
+     * @param string $abs_path The absolute file path.
+     * @param int|null $file_size The file size in bytes.
      */
     public static function render_file_info( $abs_path, $file_size = null ) {
         $file_data = self::get_file_info( $abs_path, $file_size );
@@ -927,6 +928,8 @@ class Logs {
     /**
      * Render the easy reader log
      *
+     * @param string $subsection The log subsection.
+     * @param string $abs_path The absolute file path.
      * @param array $log_viewer_customizations Customizations for the log viewer.
      */
     public static function render_easy_log( $subsection, $abs_path, $log_viewer_customizations = [] ) {
@@ -1056,6 +1059,8 @@ class Logs {
     /**
      * Render the raw log
      *
+     * @param string $subsection The log subsection.
+     * @param string $abs_path The absolute file path.
      * @param array $log_viewer_customizations Customizations for the log viewer.
      */
     public static function render_raw_log( $subsection, $abs_path, $log_viewer_customizations = [] ) {
@@ -1221,6 +1226,7 @@ class Logs {
     /**
      * Render the debug log
      *
+     * @param string $subsection The log subsection.
      * @param array $log_viewer_customizations Customizations for the log viewer.
      */
     public static function render_log( $subsection, $log_viewer_customizations = [] ) {

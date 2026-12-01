@@ -5,6 +5,28 @@
 * Fix: Add Links to Admin Bar could show only the default WordPress links on the front end after the cached menu was cleared and rebuilt, because page caches stored the front end while the cache was empty
 * Tweak: Rebuilding the cached admin menu links now purges page caches through Clear Cache Everywhere when it is active
 * Update: Added an Export Issues (JSON) button to the Security Checks tool that downloads failed checks and warnings with their details, risks and fixes
+* Update: Added wp-config snippets for each security header (X-Content-Type-Options, X-Frame-Options, Content-Security-Policy frame-ancestors, Referrer-Policy, Permissions-Policy, and HSTS), with notes to run Security Checks first to avoid duplicate headers and a WP Rocket note on nginx sites where it is active
+* Tweak: The HTACCESS and WP-CONFIG tools and the Security Checks tool now share one list of security headers
+* Update: The WP-CONFIG and HTACCESS safeguards now separate errors, which block saving, from warnings, which can be reviewed and saved anyway; the wp-config check no longer flags safe PHP and never runs the file
+* Update: Added a notice to the HTACCESS tool on nginx servers explaining that nginx ignores .htaccess files and pointing to the WP-CONFIG tool
+* Tweak: The fix for the Security Headers Missing check now points nginx sites to the WP-CONFIG tool
+* Tweak: Removed the apache2ctl check from .htaccess validation
+* Update: Added the server's IPv6 address to Server Metrics on the Dashboard; the IPv4 row now only shows an IPv4 address
+* Update: Added OpenSSL to Versions and Object Cache to Environment on the Dashboard, and moved the Blog ID into the Multisite row
+* Tweak: Server IP addresses on the Dashboard are now redacted unless viewing sensitive info is enabled
+* Tweak: The Detected column in the WP-CONFIG and HTACCESS snippet tables is now narrow and the Code column fills the rest of the width
+* Fix: Help popups near the bottom of a table were cut off; they now open upward when there is not enough room
+* Fix: Snippets containing characters such as && were saved as HTML entities
+* Fix: Updating a wp-config snippet could replace the wrong line or write a literal <br> into the file
+* Fix: New default snippets added in plugin updates were hidden on sites that had saved custom snippets
+* Fix: Deleting a snippet could change the code of saved custom snippets
+* Fix: Restoring a backup after a failed save deleted the backup file
+* Fix: The Save Current button could stay stuck on "Reloading"
+* Fix: The debug.log snippet in the HTACCESS tool added 127.0.0.1 twice when the server IP could not be detected or was the same address
+* Fix: The current .htaccess file view showed the first redacted IP address in place of every IP address
+* Fix: A possible fatal error when the server's IP address was not valid
+* Tweak: Role changes in the activity log are now hooked through class methods instead of closures
+* Tweak: Corrected docblocks that described the wrong parameters or return types
 
 = 3.0.6 =
 * Update: Added a Security Checks tool with 55 read-only checks across Public Exposure, Configuration, Users & Access, Software & Files, and Code Review, each explaining what an attacker could do and how to fix it

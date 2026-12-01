@@ -369,6 +369,12 @@ class Dashboard {
             $gd_version = $gd_info['GD Version'] ?? false;
         }
 
+        // OpenSSL Version
+        $openssl_version = false;
+        if ( defined( 'OPENSSL_VERSION_TEXT' ) ) {
+            $openssl_version = preg_match( '/\d+\.\d+\.\d+[a-z]?/i', OPENSSL_VERSION_TEXT, $match ) ? $match[0] : OPENSSL_VERSION_TEXT;
+        }
+
         // Return all versions and warnings
         return [
             'plugin'         => $plugin_version,
@@ -381,6 +387,7 @@ class Dashboard {
             'curl'           => $curl_version,
             'jquery'         => $jquery_version,
             'gd'             => $gd_version,
+            'openssl'        => $openssl_version,
         ];
     } // End get_versions()
 
@@ -548,12 +555,11 @@ class Dashboard {
 
 
     /**
-     * Format bytes into a human-readable string.
+     * Get the server uptime.
      *
-     * @param int $bytes Number of bytes to format.
-     * @return string
+     * @return array|false [ 'seconds' => int, 'readable' => string ] from /proc/uptime, [ 'raw' => string ] from the uptime command, or false if unavailable.
      */
-    public static function get_server_uptime() {
+    public static function get_server_uptime() : array|false {
         $uptime = false;
 
         if ( is_readable( '/proc/uptime' ) ) {
@@ -601,6 +607,10 @@ class Dashboard {
         $mu_count = count( $mu_plugins );
         $inactive_count = count( $all_plugins ) - count( $active_plugins );
 
+        $dropins = get_dropins();
+        $object_cache = wp_using_ext_object_cache();
+        $object_cache_name = $object_cache ? ( $dropins[ 'object-cache.php' ][ 'Name' ] ?? '' ) : '';
+
         return [
             'is_multisite'     => $is_multisite,
             'blog_id'          => $blog_id,
@@ -609,6 +619,8 @@ class Dashboard {
             'active_plugins'   => $active_count,
             'mu_plugins'       => $mu_count,
             'inactive_plugins' => $inactive_count,
+            'object_cache'     => $object_cache,
+            'object_cache_name'=> $object_cache_name,
         ];
     } // End get_environment_info()
 

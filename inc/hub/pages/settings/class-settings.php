@@ -265,7 +265,7 @@ class Settings {
                 'fields' => [
                     'syntax_checker' => [
                         'title'      => __( 'Enable Syntax Checker', 'dev-debug-tools' ),
-                        'desc'       => __( 'Check for syntax errors when saving edits on the WP-Config and HTACCESS tools. It is not recommended to disable this unless you have a specific reason. If disabled, use those tools at your own risk.', 'dev-debug-tools' ),
+                        'desc'       => __( 'Check edits on the WP-Config and HTACCESS tools before saving. Errors, such as broken syntax or missing required lines, block the save. Warnings, such as risky functions, can be reviewed and saved anyway. It is not recommended to disable this unless you have a specific reason. If disabled, use those tools at your own risk.', 'dev-debug-tools' ),
                         'type'       => 'checkbox',
                         'default'    => true,
                     ],
@@ -1402,7 +1402,7 @@ class Settings {
      * Render a checkbox field.
      *
      * @param string $key The key of the option.
-     * @param mixed $value The value of the option.
+     * @param array $args The field arguments.
      */
     public static function render_field_checkbox( $key, $args ) {
         $value = self::sanitize_checkbox( get_option( $key, $args[ 'default' ] ) );
@@ -1693,9 +1693,10 @@ class Settings {
 
 
     /**
-     * Enqueue admin assets for settings page.
+     * Render an HTML field.
      *
-     * @param string $hook The current admin page.
+     * @param string $key The key of the option.
+     * @param array $args The field arguments.
      */
     public static function render_field_html( $key, $args ) {
         echo isset( $args[ 'html' ] ) ? '<div class="ddtt-html-field">' . wp_kses_post( $args[ 'html' ] ) . '</div>' : '';
@@ -1887,7 +1888,8 @@ class Settings {
     /**
      * Render settings section with subsections and fields.
      *
-     * @param array $options_subsections The subsections and their fields to render.
+     * @param array $option_subsections The subsections and their fields to render.
+     * @param bool $full_section Whether to render the full section.
      */
     public static function render_settings_section( $option_subsections, $full_section = true ) {
         ?>

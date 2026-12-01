@@ -233,6 +233,12 @@ span.ddtt-file-data-label {
     user-select: text;
 }
 
+.ddtt-help-content--up {
+    top: auto;
+    bottom: 100%;
+    margin-bottom: 8px;
+}
+
 #ddtt-log-easy .ddtt-table tr:last-child .ddtt-help-content {
     top: auto;
     bottom: 100%;

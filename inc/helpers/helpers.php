@@ -858,9 +858,10 @@ class Helpers {
 
 
     /**
-     * Format seconds into a human-readable uptime string.
+     * Format bytes into a human-readable string.
      *
-     * @param int $seconds Number of seconds to format.
+     * @param int|float $bytes Number of bytes to format.
+     * @param int $precision Decimal places.
      * @return string
      */
     public static function format_bytes( $bytes, $precision = 2 ) : string {
@@ -1191,20 +1192,27 @@ class Helpers {
      */
     public static function get_server_ip() : ?string {
         if ( isset( $_SERVER[ 'SERVER_ADDR' ] ) ) {
-            return filter_var( wp_unslash( $_SERVER[ 'SERVER_ADDR' ] ), FILTER_VALIDATE_IP );
+            $ip = filter_var( wp_unslash( $_SERVER[ 'SERVER_ADDR' ] ), FILTER_VALIDATE_IP );
+            if ( $ip ) {
+                return $ip;
+            }
         }
 
         if ( isset( $_SERVER[ 'HTTP_HOST' ] ) ) {
             $hostname = filter_var( wp_unslash( $_SERVER[ 'HTTP_HOST' ] ), FILTER_SANITIZE_SPECIAL_CHARS );
-            $ip = gethostbyname( $hostname );
-            if ( $validated_ip = filter_var( $ip, FILTER_VALIDATE_IP ) ) {
-                return $validated_ip;
+            $ip = filter_var( gethostbyname( $hostname ), FILTER_VALIDATE_IP );
+            if ( $ip ) {
+                return $ip;
             }
         }
 
-        $ip = trim( shell_exec( 'hostname -I' ) );
-        if ( $validated_ip = filter_var( $ip, FILTER_VALIDATE_IP ) ) {
-            return $validated_ip;
+        if ( function_exists( 'shell_exec' ) ) {
+            $output = trim( (string) shell_exec( 'hostname -I' ) );
+            foreach ( preg_split( '/\s+/', $output ) as $ip ) {
+                if ( filter_var( $ip, FILTER_VALIDATE_IP ) ) {
+                    return $ip;
+                }
+            }
         }
 
         return null;
@@ -1212,9 +1220,122 @@ class Helpers {
 
 
     /**
+     * Get the server's public IPv6 address, cached for an hour.
+     *
+     * @return array|null [ 'ip' => string, 'source' => 'server' or 'dns' ]
+     */
+    public static function get_server_ipv6() : ?array {
+        $cached = get_transient( 'ddtt_server_ipv6' );
+        if ( is_array( $cached ) ) {
+            return ! empty( $cached[ 'ip' ] ) ? $cached : null;
+        }
+
+        $result = self::find_server_ipv6();
+        set_transient( 'ddtt_server_ipv6', $result ?: [ 'ip' => '', 'source' => '' ], HOUR_IN_SECONDS );
+
+        return $result;
+    } // End get_server_ipv6()
+
+
+    /**
+     * Look up the server's public IPv6 address.
+     * Checks the request address, then the server's network interfaces, then the site's DNS record.
+     * Private, link-local, and loopback addresses are skipped.
+     *
+     * @return array|null
+     */
+    private static function find_server_ipv6() : ?array {
+        $flags = FILTER_FLAG_IPV6 | FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE;
+
+        if ( isset( $_SERVER[ 'SERVER_ADDR' ] ) ) {
+            $ip = filter_var( wp_unslash( $_SERVER[ 'SERVER_ADDR' ] ), FILTER_VALIDATE_IP, $flags );
+            if ( $ip ) {
+                return [ 'ip' => $ip, 'source' => 'server' ];
+            }
+        }
+
+        // Linux lists interface addresses here as 32 hex characters; scope 00 is global
+        if ( @is_readable( '/proc/net/if_inet6' ) ) {
+            $lines = @file( '/proc/net/if_inet6', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES );
+            foreach ( (array) $lines as $line ) {
+                $parts = preg_split( '/\s+/', trim( $line ) );
+                if ( count( $parts ) < 4 || $parts[3] !== '00' || ! preg_match( '/^[0-9a-f]{32}$/i', $parts[0] ) ) {
+                    continue;
+                }
+
+                $ip = filter_var( inet_ntop( hex2bin( $parts[0] ) ), FILTER_VALIDATE_IP, $flags );
+                if ( $ip ) {
+                    return [ 'ip' => $ip, 'source' => 'server' ];
+                }
+            }
+        }
+
+        $host = wp_parse_url( home_url(), PHP_URL_HOST );
+        if ( $host && function_exists( 'dns_get_record' ) ) {
+            $records = @dns_get_record( $host, DNS_AAAA );
+            foreach ( (array) $records as $record ) {
+                $ip = isset( $record[ 'ipv6' ] ) ? filter_var( $record[ 'ipv6' ], FILTER_VALIDATE_IP, $flags ) : false;
+                if ( $ip ) {
+                    return [ 'ip' => $ip, 'source' => 'dns' ];
+                }
+            }
+        }
+
+        return null;
+    } // End find_server_ipv6()
+
+
+    /**
+     * Check if the server running PHP is nginx.
+     * A site behind an nginx proxy with Apache handling PHP reports Apache here and still reads .htaccess.
+     *
+     * @return bool
+     */
+    public static function is_nginx() : bool {
+        global $is_nginx;
+        return ! empty( $is_nginx );
+    } // End is_nginx()
+
+
+    /**
+     * Security headers shared by the htaccess and wp-config snippets.
+     *
+     * @return array
+     */
+    public static function security_headers() : array {
+        return [
+            'X-Content-Type-Options' => [
+                'value' => 'nosniff',
+                'desc'  => __( 'Stops browsers from guessing a file\'s type, so an uploaded file cannot be run as a script.', 'dev-debug-tools' ),
+            ],
+            'X-Frame-Options' => [
+                'value' => 'SAMEORIGIN',
+                'desc'  => __( 'Stops other sites from loading your pages in a frame to trick visitors into clicking things. Older browsers read this header; newer ones read <code>frame-ancestors</code> in <code>Content-Security-Policy</code>, so sending both is fine as long as they agree. This header cannot list other domains, so if your other sites embed your pages in an iframe, skip it and add those domains to <code>frame-ancestors</code> instead.', 'dev-debug-tools' ),
+            ],
+            'Content-Security-Policy' => [
+                'value' => "frame-ancestors 'self'",
+                'desc'  => __( 'Sets only <code>frame-ancestors</code>, the modern replacement for <code>X-Frame-Options</code>. It does not restrict scripts, styles, or images. Add your other domains after <code>\'self\'</code> if they embed your pages in an iframe. If a plugin or your host already sends a <code>Content-Security-Policy</code>, add <code>frame-ancestors</code> to that policy instead of sending a second one.', 'dev-debug-tools' ),
+            ],
+            'Referrer-Policy' => [
+                'value' => 'strict-origin-when-cross-origin',
+                'desc'  => __( 'Sends only your domain, not the full page address, when visitors follow a link to another site.', 'dev-debug-tools' ),
+            ],
+            'Permissions-Policy' => [
+                'value' => 'camera=(), microphone=(), geolocation=()',
+                'desc'  => __( 'Blocks the camera, microphone, and location on every page. Remove <code>geolocation=()</code> if your site uses the visitor\'s location, such as a store finder. You can add <code>payment=()</code> only if the site has no Apple Pay, Google Pay, or other express checkout buttons, because those need the payment permission.', 'dev-debug-tools' ),
+            ],
+            'Strict-Transport-Security' => [
+                'value' => 'max-age=31536000',
+                'desc'  => __( 'Tells browsers to only connect to your site over HTTPS for one year, so visitors cannot be downgraded to an unencrypted connection. Only add this once HTTPS works on every page. Browsers that have seen the header will refuse to load the site over HTTP until it expires, even if you remove it. To test first, change <code>31536000</code> to <code>300</code> (five minutes), then raise it once everything works.', 'dev-debug-tools' ),
+            ],
+        ];
+    } // End security_headers()
+
+
+    /**
      * Convert backtick-wrapped text to <code> tags, escaping HTML inside.
      *
-     * @param string $text Input text possibly containing backticks.
+     * @param string $string Input text possibly containing backticks.
      * @return string Text with backticks replaced by <code> tags.
      */
     public static function backticks_to_code( $string ) : string {
@@ -1698,7 +1819,7 @@ class Helpers {
     /**
      * Get the php_eol type we are using for the file
      *
-     * @param string $file
+     * @param string $eol
      * @return string
      */
     public static function get_eol_char( $eol ) : string {
@@ -1716,10 +1837,11 @@ class Helpers {
 
 
     /**
-     * Get the eol type(s) being used by a file
+     * Get the eol type(s) being used by file contents
      *
-     * @param string $file
-     * @return array
+     * @param string $file_contents
+     * @param bool $incl_code
+     * @return string
      */
     public static function get_file_eol( $file_contents, $incl_code = false ) : string {
         $types = [
@@ -1853,7 +1975,6 @@ class Helpers {
      * Check a URL to see if it exists
      *
      * @param string $url
-     * @param integer|null $timeout
      * @return array
      */
     public static function check_url_status_code( $url ) : array {
@@ -2061,7 +2182,7 @@ class Helpers {
     /**
      * Check if a filesystem path exists and is readable
      *
-     * @param string $value The filesystem path to check.
+     * @param string $path The filesystem path to check.
      * @return bool True if the path exists and is readable, false otherwise.
      */
     public static function path_exists( $path ) : bool {

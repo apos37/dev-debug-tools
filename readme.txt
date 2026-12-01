@@ -4,7 +4,7 @@ Tags: debug, developer, testing, logs, config
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 3.0.6
+Stable tag: 3.0.7
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.txt
 
@@ -123,12 +123,35 @@ https://youtu.be/36aebqdzHQw
 10. Admin bar centering tool
 
 == Changelog ==
-= 3.0.7 = // TODO:
+= 3.0.7 =
 * Tweak: Changed Dev Debug Tools tab on Add Plugins page to "For Developers"
 * Tweak: Added SlimPress to recommended plugins
 * Fix: Add Links to Admin Bar could show only the default WordPress links on the front end after the cached menu was cleared and rebuilt, because page caches stored the front end while the cache was empty
 * Tweak: Rebuilding the cached admin menu links now purges page caches through Clear Cache Everywhere when it is active
 * Update: Added an Export Issues (JSON) button to the Security Checks tool that downloads failed checks and warnings with their details, risks and fixes
+* Update: Changed Security Checks timeout to 10 seconds.
+* Update: Added wp-config snippets for each security header (X-Content-Type-Options, X-Frame-Options, Content-Security-Policy frame-ancestors, Referrer-Policy, Permissions-Policy, and HSTS), with notes to run Security Checks first to avoid duplicate headers and a WP Rocket note on nginx sites where it is active
+* Tweak: The HTACCESS and WP-CONFIG tools and the Security Checks tool now share one list of security headers
+* Update: The WP-CONFIG and HTACCESS safeguards now separate errors, which block saving, from warnings, which can be reviewed and saved anyway; the wp-config check no longer flags safe PHP and never runs the file
+* Update: Added a notice to the HTACCESS tool on nginx servers explaining that nginx ignores .htaccess files and pointing to the WP-CONFIG tool
+* Tweak: The fix for the Security Headers Missing check now points nginx sites to the WP-CONFIG tool
+* Tweak: Removed the apache2ctl check from .htaccess validation
+* Update: Added the server's IPv6 address to Server Metrics on the Dashboard; the IPv4 row now only shows an IPv4 address
+* Update: Added OpenSSL to Versions and Object Cache to Environment on the Dashboard, and moved the Blog ID into the Multisite row
+* Tweak: Server IP addresses on the Dashboard are now redacted unless viewing sensitive info is enabled
+* Tweak: The Detected column in the WP-CONFIG and HTACCESS snippet tables is now narrow and the Code column fills the rest of the width
+* Fix: Help popups near the bottom of a table were cut off; they now open upward when there is not enough room
+* Fix: Snippets containing characters such as && were saved as HTML entities
+* Fix: Updating a wp-config snippet could replace the wrong line or write a literal <br> into the file
+* Fix: New default snippets added in plugin updates were hidden on sites that had saved custom snippets
+* Fix: Deleting a snippet could change the code of saved custom snippets
+* Fix: Restoring a backup after a failed save deleted the backup file
+* Fix: The Save Current button could stay stuck on "Reloading"
+* Fix: The debug.log snippet in the HTACCESS tool added 127.0.0.1 twice when the server IP could not be detected or was the same address
+* Fix: The current .htaccess file view showed the first redacted IP address in place of every IP address
+* Fix: A possible fatal error when the server's IP address was not valid
+* Tweak: Role changes in the activity log are now hooked through class methods instead of closures
+* Tweak: Corrected docblocks that described the wrong parameters or return types
 
 = 3.0.6 =
 * Update: Added a Security Checks tool with 55 read-only checks across Public Exposure, Configuration, Users & Access, Software & Files, and Code Review, each explaining what an attacker could do and how to fix it
@@ -174,15 +197,5 @@ https://youtu.be/36aebqdzHQw
 * Tweak: Moved File Editor default syntax colors to a shared constant so other tools can reuse them
 * Tweak: The "Check for Update" link on the Plugins page is now disabled by default and only enabled once required scripts load successfully, preventing conflicts with other plugins/themes from breaking the link or causing unintended page behavior
 * Tweak: Moved the full version history to changelog.txt to stay within the WordPress.org readme limit; the in-plugin Changelog page reads it first
-
-= 3.0.4 =
-* Tweak: Added a title attribute on the plugin version in the header to explain what test mode does
-* Update: Added Menu Item Quick Links setting — adds a lightning bolt icon next to each menu item title on the Menus admin page for developers to quickly debug menu item meta
-* Update: Added inline editing, autoload control, and delete buttons to individual options on the Site Options tool, matching the Metadata tool's UX
-* Update: Added an "Add New Option" button to the Site Options tool for creating new options directly, with support for array/serialized values
-* Update: Added server-side pagination and a per-page dropdown (matching Database Tables tool) to the Site Options tool to fix slow loading with large option counts
-* Update: Added a search field to the Site Options tool to filter by option name
-* Tweak: Made the Autoload Size Summary section on Site Options collapsed by default, with expand/collapse toggle
-* Tweak: Site Options tool now caches option source detection (plugin/theme scan) instead of running it on every page load, improving performance
 
 [See the full changelog](https://plugins.svn.wordpress.org/dev-debug-tools/trunk/changelog.txt)

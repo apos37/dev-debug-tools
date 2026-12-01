@@ -6,6 +6,29 @@ DevDebugTools.Helpers.log_localization( 'ddtt_tools' );
 jQuery( document ).ready( function( $ ) {
 
     /**
+     * Open the help popup upward when it would run past the bottom of its table, since tables clip overflow
+     */
+    function positionHelpContent( content, table ) {
+        var upClass = 'ddtt-help-content--up';
+
+        content.removeClass( upClass );
+        if ( ! table.length ) {
+            return;
+        }
+
+        var tableTop = table.offset().top;
+        var tableBottom = tableTop + table.outerHeight();
+        if ( content.offset().top + content.outerHeight() <= tableBottom ) {
+            return;
+        }
+
+        content.addClass( upClass );
+        if ( content.offset().top < tableTop ) {
+            content.removeClass( upClass );
+        }
+    }
+
+    /**
      * Help button
      */
     $( document ).on( 'click', function( e ) {
@@ -44,6 +67,7 @@ jQuery( document ).ready( function( $ ) {
                     });
 
                     $content.prop( 'hidden', false ).addClass( openClass );
+                    positionHelpContent( $content, btn.closest( 'table' ) );
 
                     // Add darken class to table containing the clicked button
                     btn.closest( 'table' ).addClass( 'ddtt-help-darken' );

@@ -235,13 +235,8 @@ class Activity_Log {
         add_action( 'profile_update', [ $this, 'updating_userobject' ], 10, 3 );
 
         // Updating roles
-        add_action( 'add_user_role', function ( $user_id, $role ) {
-            $this->updating_roles( $user_id, $role, 'added' );
-        }, 10, 2 );
-
-        add_action( 'remove_user_role', function ( $user_id, $role ) {
-            $this->updating_roles( $user_id, $role, 'removed' );
-        }, 10, 2 );
+        add_action( 'add_user_role', [ $this, 'adding_role' ], 10, 2 );
+        add_action( 'remove_user_role', [ $this, 'removing_role' ], 10, 2 );
 
         // Creating an account (does not include front-end registration, only admins creating accounts on back-end)
         add_action( 'user_register', [ $this, 'creating_account' ] );
@@ -411,7 +406,7 @@ class Activity_Log {
     /**
      * Get the action label
      *
-     * @param string $action
+     * @param string $__FUNCTION__ The activity key.
      * @return string|false
      */
     public function get_action_label( $__FUNCTION__ ) {
@@ -493,7 +488,7 @@ class Activity_Log {
      * @param null|bool $check
      * @param int $object_id
      * @param string $meta_key
-     * @param mixed $meta_value
+     * @param mixed $new_value
      * @return null|bool
      */
     public function updating_usermeta( $check, $object_id, $meta_key, $new_value ) {
@@ -554,8 +549,8 @@ class Activity_Log {
      * Handle user updating a profile
      *
      * @param int $user_id
-     * @param WP_User $old_user_data
-     * @param array $userdata
+     * @param \WP_User $old_user_data
+     * @param array $user
      * @return void
      */
     public function updating_userobject( $user_id, $old_user_data, $user ) {
@@ -618,11 +613,34 @@ class Activity_Log {
 
 
     /**
+     * Log when a role is added to a user.
+     *
+     * @param int $user_id
+     * @param string $role
+     * @return void
+     */
+    public function adding_role( $user_id, $role ) : void {
+        $this->updating_roles( $user_id, $role, 'added' );
+    } // End adding_role()
+
+
+    /**
+     * Log when a role is removed from a user.
+     *
+     * @param int $user_id
+     * @param string $role
+     * @return void
+     */
+    public function removing_role( $user_id, $role ) : void {
+        $this->updating_roles( $user_id, $role, 'removed' );
+    } // End removing_role()
+
+
+    /**
      * Log when a user's roles have changed.
      *
      * @param int $user_id
      * @param string $role
-     * @param array $old_roles
      * @param string $action
      * @return void
      */
@@ -843,7 +861,7 @@ class Activity_Log {
      * @param int    $meta_id     The meta ID.
      * @param int    $object_id   The post ID.
      * @param string $meta_key    The meta key.
-     * @param mixed  $meta_value  The meta value.
+     * @param mixed  $new_value   The meta value.
      */
     public function adding_postmeta( $meta_id, $object_id, $meta_key, $new_value ) {
         $activity_key = 'updating_post';
@@ -904,7 +922,7 @@ class Activity_Log {
     /**
      * Log when post meta is deleted.
      *
-     * @param int    $meta_id    The meta ID.
+     * @param array  $meta_ids   The meta IDs.
      * @param int    $object_id  The post ID.
      * @param string $meta_key   The meta key.
      * @param mixed  $meta_value The meta value.
@@ -968,7 +986,7 @@ class Activity_Log {
      * Updating a post
      *
      * @param int $post_id
-     * @param array $data
+     * @param array $new_post
      * @return void
      */
     public function updating_postobject( $post_id, $new_post ) {

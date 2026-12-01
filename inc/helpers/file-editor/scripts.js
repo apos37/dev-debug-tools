@@ -243,60 +243,56 @@ jQuery( document ).ready( function( $ ) {
         editedContent = $( '<textarea>' ).html( editedContent ).text();
 
         var btn = $( this );
-
-        // Clear previous errors
-        errorContainer.hide().empty();
-
-        // Loading
         var originalBtnText = btn.text();
-        btn.text( ddtt_file_editor.i18n.saving );
-        btn.prop( 'disabled', true );
-        if ( btn.find( '.ddtt-spinner' ).length === 0 ) {
-            btn.prepend( '<span class="ddtt-spinner"></span> ' );
-        }
 
-        $.ajax( {
-            url: ajaxurl,
-            type: 'POST',
-            data: {
-                action: 'ddtt_' + shortname + '_save_edits',
-                nonce: ddtt_file_editor.nonce,
-                content: editedContent
+        var sendSave = function( ignoreWarnings ) {
+            errorContainer.hide().empty();
+
+            btn.text( ddtt_file_editor.i18n.saving );
+            btn.prop( 'disabled', true );
+            if ( btn.find( '.ddtt-spinner' ).length === 0 ) {
+                btn.prepend( '<span class="ddtt-spinner"></span> ' );
             }
-        } )
-        .done( function ( response ) {
-            var errors = response.data.errors || [];
 
-            if ( response.success && Array.isArray( errors ) && errors.length === 0 ) {
-                btn.text( ddtt_file_editor.i18n.reloading_page );
-                DevDebugTools.Helpers.reload_page();
-            } else {
+            $.ajax( {
+                url: ajaxurl,
+                type: 'POST',
+                data: {
+                    action: 'ddtt_' + shortname + '_save_edits',
+                    nonce: ddtt_file_editor.nonce,
+                    content: editedContent,
+                    ignore_warnings: ignoreWarnings ? 1 : 0
+                }
+            } )
+            .done( function ( response ) {
+                var errors = response.data && Array.isArray( response.data.errors ) ? response.data.errors : [];
+
+                if ( response.success && errors.length === 0 ) {
+                    btn.text( ddtt_file_editor.i18n.reloading_page );
+                    DevDebugTools.Helpers.reload_page();
+                } else {
+                    btn.prop( 'disabled', false );
+                    btn.text( originalBtnText );
+                    showEditorIssues( response.data, function() {
+                        sendSave( true );
+                    } );
+                }
+            } )
+            .fail( function ( jqXHR, textStatus, errorThrown ) {
+                console.error( 'AJAX request failed:' );
+                console.error( 'Status:', textStatus );
+                console.error( 'Error thrown:', errorThrown );
+                console.error( 'Response text:', jqXHR.responseText );
                 btn.prop( 'disabled', false );
                 btn.text( originalBtnText );
+                alert( ddtt_file_editor.i18n.ajax_error );
+            } )
+            .always( function () {
+                btn.find( '.ddtt-spinner' ).remove();
+            } );
+        };
 
-                var html = '<ul>';
-                for ( var i = 0; i < errors.length; i++ ) {
-                    if ( typeof errors[i] === 'string' ) {
-                        html += '<li>' + errors[i] + '</li>';
-                    } else if ( errors[i].message ) {
-                        var lineText = errors[i].line ? ' (' + ddtt_file_editor.i18n.check_line + ' ' + errors[i].line + ')' : '';
-                        html += '<li>' + errors[i].message + lineText + '</li>';
-                    }
-                }
-                html += '</ul>';
-                errorContainer.html( html ).show();
-            }
-        } )
-        .fail( function ( jqXHR, textStatus, errorThrown ) {
-            console.error( 'AJAX request failed:' );
-            console.error( 'Status:', textStatus );
-            console.error( 'Error thrown:', errorThrown );
-            console.error( 'Response text:', jqXHR.responseText );
-            alert( ddtt_file_editor.i18n.ajax_error );
-        } )
-        .always( function () {
-            btn.find( '.ddtt-spinner' ).remove();
-        } );
+        sendSave( false );
     } );
 
 
@@ -323,6 +319,75 @@ jQuery( document ).ready( function( $ ) {
 
         previewSnippetsBtn.prop( 'disabled', ! enable );
     } );
+
+
+    /**
+     * Build the list items for errors or warnings
+     */
+    function issueItems( issues ) {
+        var html = '';
+
+        for ( var i = 0; i < issues.length; i++ ) {
+            if ( typeof issues[i] === 'string' ) {
+                html += '<li>' + issues[i] + '</li>';
+            } else if ( issues[i] && issues[i].message ) {
+                var lineText = issues[i].line ? ' (' + ddtt_file_editor.i18n.check_line + ' ' + issues[i].line + ')' : '';
+                html += '<li>' + issues[i].message + lineText + '</li>';
+            }
+        }
+
+        return html;
+    }
+
+
+    /**
+     * Show errors and warnings from a save or preview. Warnings get a Save Anyway button when a retry is passed and there are no errors.
+     */
+    function showEditorIssues( data, retry ) {
+        var errors = Array.isArray( data ) ? data : ( data && Array.isArray( data.errors ) ? data.errors : [] );
+        var warnings = data && Array.isArray( data.warnings ) ? data.warnings : [];
+        var html = '';
+
+        if ( errors.length ) {
+            html += '<ul class="ddtt-editor-error-list">' + issueItems( errors ) + '</ul>';
+        }
+
+        if ( warnings.length ) {
+            html += '<p class="ddtt-editor-warning-heading">' + ddtt_file_editor.i18n.warnings_heading + '</p>';
+            html += '<ul class="ddtt-editor-warning-list">' + issueItems( warnings ) + '</ul>';
+
+            if ( ! errors.length && retry ) {
+                html += '<button type="button" id="ddtt-save-anyway" class="ddtt-button">' + ddtt_file_editor.i18n.save_anyway + '</button>';
+            }
+        }
+
+        if ( html === '' ) {
+            html = '<ul class="ddtt-editor-error-list"><li>' + ddtt_file_editor.i18n.ajax_error + '</li></ul>';
+        }
+
+        errorContainer.html( html ).show();
+
+        if ( retry ) {
+            errorContainer.find( '#ddtt-save-anyway' ).one( 'click', function() {
+                retry();
+            } );
+        }
+    }
+
+
+    /**
+     * Get snippet code as plain text with line breaks, so characters like && are not sent as HTML entities
+     */
+    function getSnippetCode( codeEl ) {
+        var clone = codeEl.first().clone();
+
+        clone.find( 'br' ).replaceWith( '\n' );
+        clone.find( 'div, p' ).each( function() {
+            $( this ).replaceWith( '\n' + $( this ).text() );
+        } );
+
+        return clone.text();
+    }
 
 
     /**
@@ -491,7 +556,7 @@ jQuery( document ).ready( function( $ ) {
         $( '#ddtt-snippet-manager .ddtt-snippet-item' ).each( function() {
             const row = $( this );
             const key = row.data( 'index' );
-            const code = row.find( '.ddtt-snippet-code code' ).html();
+            const code = getSnippetCode( row.find( '.ddtt-snippet-code code' ) );
 
             if ( row.find( 'input[name="a[]"]' ).is( ':checked' ) ) {
                 addSnippets.push({ key: key, code: code });
@@ -514,25 +579,15 @@ jQuery( document ).ready( function( $ ) {
             remove: removeSnippets,
             nonce: ddtt_file_editor.nonce
         }, function( response ) {
-            var errors = response.data.errors || [];
+            var errors = response.data && Array.isArray( response.data.errors ) ? response.data.errors : [];
 
-            if ( response.success && Array.isArray( errors ) && errors.length === 0 ) {
+            if ( response.success && errors.length === 0 ) {
                 previewer.html( response.data.viewer );
                 if ( response.data.date ) {
                     $( '.ddtt-file-data-last_modified strong' ).text( response.data.date );
                 }
             } else {
-                var html = '<ul>';
-                for ( var i = 0; i < errors.length; i++ ) {
-                    if ( typeof errors[i] === 'string' ) {
-                        html += '<li>' + errors[i] + '</li>';
-                    } else if ( errors[i].message ) {
-                        var lineText = errors[i].line ? ' (' + ddtt_file_editor.i18n.check_line + ' ' + errors[i].line + ')' : '';
-                        html += '<li>' + errors[i].message + lineText + '</li>';
-                    }
-                }
-                html += '</ul>';
-                errorContainer.html( html ).show();
+                showEditorIssues( response.data, null );
             }
         } ).fail( function( xhr, status, error ) {
             console.log( 'AJAX error:', status, error );
@@ -557,58 +612,59 @@ jQuery( document ).ready( function( $ ) {
         }
 
         var btn = $( this );
+        var originalBtnText = btn.text();
 
-        errorContainer.hide().empty();
+        var sendSave = function( ignoreWarnings ) {
+            errorContainer.hide().empty();
 
-        btn.text( ddtt_file_editor.i18n.saving );
-        btn.prop( 'disabled', true );
-        if ( btn.find( '.ddtt-spinner' ).length === 0 ) {
-            btn.prepend( '<span class="ddtt-spinner"></span> ' );
-        }
+            btn.text( ddtt_file_editor.i18n.saving );
+            btn.prop( 'disabled', true );
+            if ( btn.find( '.ddtt-spinner' ).length === 0 ) {
+                btn.prepend( '<span class="ddtt-spinner"></span> ' );
+            }
 
-        var data = {
-            action: 'ddtt_' + shortname + '_save_edits',
-            nonce: ddtt_file_editor.nonce,
+            var data = {
+                action: 'ddtt_' + shortname + '_save_edits',
+                nonce: ddtt_file_editor.nonce,
+                ignore_warnings: ignoreWarnings ? 1 : 0
+            };
+
+            if ( btn.data( 'backup' ) === true ) {
+                data.use_backup_file = backupsDropDown.val();
+            } else {
+                data.use_temp_file = true;
+            }
+
+            $.ajax( {
+                url: ajaxurl,
+                type: 'POST',
+                data: data
+            } )
+            .done( function ( response ) {
+                var errors = response.data && Array.isArray( response.data.errors ) ? response.data.errors : [];
+
+                if ( response.success && errors.length === 0 ) {
+                    btn.text( ddtt_file_editor.i18n.reloading_page );
+                    DevDebugTools.Helpers.reload_page();
+                } else {
+                    btn.prop( 'disabled', false );
+                    btn.text( originalBtnText );
+                    showEditorIssues( response.data, function() {
+                        sendSave( true );
+                    } );
+                }
+            } )
+            .fail( function () {
+                btn.prop( 'disabled', false );
+                btn.text( originalBtnText );
+                alert( ddtt_file_editor.i18n.ajax_error );
+            } )
+            .always( function () {
+                btn.find( '.ddtt-spinner' ).remove();
+            } );
         };
 
-        if ( btn.data( 'backup' ) === true ) {
-            var selectedBackup = backupsDropDown.val();
-            data.use_backup_file = selectedBackup;
-        } else {
-            data.use_temp_file = true;
-        }
-
-        $.ajax( {
-            url: ajaxurl,
-            type: 'POST',
-            data: data
-        } )
-        .done( function ( response ) {
-            var errors = response.data.errors || [];
-
-            if ( response.success && Array.isArray( errors ) && errors.length === 0 ) {
-                DevDebugTools.Helpers.reload_page();
-            } else {
-                var html = '<ul>';
-                for ( var i = 0; i < errors.length; i++ ) {
-                    if ( typeof errors[i] === 'string' ) {
-                        html += '<li>' + errors[i] + '</li>';
-                    } else if ( errors[i].message ) {
-                        var lineText = errors[i].line ? ' (' + ddtt_file_editor.i18n.check_line + ' ' + errors[i].line + ')' : '';
-                        html += '<li>' + errors[i].message + lineText + '</li>';
-                    }
-                }
-                html += '</ul>';
-                errorContainer.html( html ).show();
-            }
-        } )
-        .fail( function () {
-            alert( ddtt_file_editor.i18n.ajax_error );
-        } )
-        .always( function () {
-            btn.find( '.ddtt-spinner' ).remove();
-            btn.text( ddtt_file_editor.i18n.reloading_page );
-        } );
+        sendSave( false );
     } );
 
 

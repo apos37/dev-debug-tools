@@ -21,9 +21,12 @@ $mysql_version = $versions[ 'mysql' ] ?? '';
 $jquery_version = $versions[ 'jquery' ] ?? '';
 $curl_version = $versions[ 'curl' ] ?? '';
 $gd_version = $versions[ 'gd' ] ?? '';
+$openssl_version = $versions[ 'openssl' ] ?? '';
 
 // Metrics
-$server_ip_address = isset( $_SERVER[ 'SERVER_ADDR' ] ) ? sanitize_text_field( wp_unslash( $_SERVER[ 'SERVER_ADDR' ] ) ) : gethostbyname( gethostname() );
+$server_addr = isset( $_SERVER[ 'SERVER_ADDR' ] ) ? sanitize_text_field( wp_unslash( $_SERVER[ 'SERVER_ADDR' ] ) ) : '';
+$server_ip_address = filter_var( $server_addr, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4 ) ?: gethostbyname( gethostname() );
+$server_ipv6 = Helpers::get_server_ipv6();
 $server_software = isset( $_SERVER[ 'SERVER_SOFTWARE' ] ) ? sanitize_text_field( wp_unslash( $_SERVER[ 'SERVER_SOFTWARE' ] ) ) : 'Unavailable';
 $metrics = Dashboard::get_server_metrics();
 $uptime = Dashboard::get_server_uptime();
@@ -151,6 +154,12 @@ $our_links = [
                     <span><?php echo esc_html( $gd_version ); ?></span>
                 </li>
             <?php endif; ?>
+            <?php if ( $openssl_version ) : ?>
+                <li>
+                    <strong><?php esc_html_e( 'OpenSSL:', 'dev-debug-tools' ); ?></strong>
+                    <span><?php echo esc_html( $openssl_version ); ?></span>
+                </li>
+            <?php endif; ?>
         </ul>
     </div>
 
@@ -158,8 +167,21 @@ $our_links = [
         <h3><?php esc_html_e( 'Server Metrics', 'dev-debug-tools' ); ?></h3>
         <ul>
             <li>
-                <strong><?php esc_html_e( 'IP Address:', 'dev-debug-tools' ); ?></strong>
-                <span class="ddtt-maybe-redact"><?php echo esc_html( $server_ip_address ); ?></span>
+                <strong><?php esc_html_e( 'IPv4 Address:', 'dev-debug-tools' ); ?></strong>
+                <span><?php echo wp_kses( Helpers::maybe_redact( esc_html( $server_ip_address ) ), [ 'i' => [ 'class' => [] ] ] ); ?></span>
+            </li>
+            <li>
+                <strong><?php esc_html_e( 'IPv6 Address:', 'dev-debug-tools' ); ?></strong>
+                <?php if ( $server_ipv6 ) : ?>
+                    <span><?php
+                        echo wp_kses( Helpers::maybe_redact( esc_html( $server_ipv6[ 'ip' ] ) ), [ 'i' => [ 'class' => [] ] ] );
+                        if ( $server_ipv6[ 'source' ] === 'dns' ) {
+                            echo ' ' . esc_html__( '(from DNS)', 'dev-debug-tools' );
+                        }
+                    ?></span>
+                <?php else : ?>
+                    <span><?php esc_html_e( 'None found', 'dev-debug-tools' ); ?></span>
+                <?php endif; ?>
             </li>
             <li>
                 <strong><?php esc_html_e( 'Software:', 'dev-debug-tools' ); ?></strong>
@@ -211,14 +233,15 @@ $our_links = [
         <ul>
             <li>
                 <strong><?php esc_html_e( 'Multisite:', 'dev-debug-tools' ); ?></strong>
-                <span><?php echo $env[ 'is_multisite' ] ? esc_html__( 'Yes', 'dev-debug-tools' ) : esc_html__( 'No', 'dev-debug-tools' ); ?></span>
+                <span><?php
+                    if ( $env[ 'is_multisite' ] ) {
+                        /* translators: %d: current blog ID */
+                        echo esc_html( sprintf( __( 'Yes (Blog ID: %d)', 'dev-debug-tools' ), $env[ 'blog_id' ] ) );
+                    } else {
+                        esc_html_e( 'No', 'dev-debug-tools' );
+                    }
+                ?></span>
             </li>
-            <?php if ( $env[ 'is_multisite' ] ) : ?>
-                <li>
-                    <strong><?php esc_html_e( 'Blog ID:', 'dev-debug-tools' ); ?></strong>
-                    <span><?php echo esc_html( $env[ 'blog_id' ] ); ?></span>
-                </li>
-            <?php endif; ?>
             <li>
                 <strong><?php esc_html_e( 'Active Theme:', 'dev-debug-tools' ); ?></strong>
                 <span><?php echo esc_html( $env[ 'theme' ] ) . ' ' . esc_html( $env[ 'theme_version' ] ); ?></span>
@@ -242,6 +265,16 @@ $our_links = [
             <li>
                 <strong><?php esc_html_e( 'OPcache:', 'dev-debug-tools' ); ?></strong>
                 <span><?php echo esc_html( $opcache_status ); ?></span>
+            </li>
+            <li>
+                <strong><?php esc_html_e( 'Object Cache:', 'dev-debug-tools' ); ?></strong>
+                <span><?php
+                    if ( $env[ 'object_cache' ] ) {
+                        echo esc_html( $env[ 'object_cache_name' ] ? sprintf( '%s (%s)', __( 'Enabled', 'dev-debug-tools' ), $env[ 'object_cache_name' ] ) : __( 'Enabled', 'dev-debug-tools' ) );
+                    } else {
+                        esc_html_e( 'Disabled', 'dev-debug-tools' );
+                    }
+                ?></span>
             </li>
         </ul>
     </div>

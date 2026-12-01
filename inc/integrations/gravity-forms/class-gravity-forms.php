@@ -56,7 +56,7 @@ class Gravity_Forms {
      * Parse Gravity Forms log entries
      *
      * @param null|array $parsed_error The parsed error data.
-     * @param string $first The first line of the log entry.
+     * @param string $line The log entry line.
      * @param string $subsection The subsection of the log.
      * @return null|array
      */

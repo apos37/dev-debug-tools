@@ -1034,6 +1034,23 @@ body.dev-debug-tools {
     margin-bottom: 0 !important;
 }
 
+#ddtt-editor-errors .ddtt-editor-warning-list li::before {
+    content: "⚠";
+    color: black;
+}
+
+#ddtt-editor-errors .ddtt-editor-warning-heading {
+    margin: 0 0 0.5rem;
+}
+
+#ddtt-editor-errors .ddtt-editor-error-list + .ddtt-editor-warning-heading {
+    margin-top: 1rem;
+}
+
+#ddtt-editor-errors #ddtt-save-anyway {
+    margin-top: 1rem;
+}
+
 
 /* Side Bar */
 

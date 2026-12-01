@@ -376,6 +376,8 @@ class WpConfig {
             ],
         ];
 
+        $snippets = array_merge( $snippets, self::security_header_snippets() );
+
 
         /**
          * Apply filters to the snippets.
@@ -384,6 +386,152 @@ class WpConfig {
 
         return $snippets;
     } // End snippets()
+
+
+    /**
+     * Security header snippets, one per header so only the missing ones get added.
+     *
+     * @return array
+     */
+    public static function security_header_snippets() : array {
+        $note = sprintf(
+            /* translators: %s: Security Checks tool URL */
+            __( 'Only add this if the <a href="%s">Security Checks</a> tool lists this header as missing. PHP cannot see headers added by your server, CDN, or another plugin, so adding one that is already sent makes browsers receive it twice, and conflicting values can make them ignore it.', 'dev-debug-tools' ),
+            Bootstrap::tool_url( 'security-checks' )
+        );
+
+        if ( Helpers::is_nginx() && defined( 'WP_ROCKET_VERSION' ) ) {
+            $note .= ' ' . __( 'WP Rocket is active on nginx. Headers set here only reach cached pages when WP Rocket serves them through PHP. If your host serves the cached files straight from nginx, these headers are skipped and must be added to the nginx config instead. To confirm, open a cached page in a private window and look for the header in the browser\'s network tab.', 'dev-debug-tools' );
+        }
+
+        $snippets = [];
+        foreach ( Helpers::security_headers() as $name => $header ) {
+            $snippets[ 'header_' . sanitize_key( $name ) ] = [
+                /* translators: %s: header name */
+                'label' => sprintf( __( 'Send the %s Security Header', 'dev-debug-tools' ), $name ),
+                'lines' => [
+                    [
+                        'prefix'   => 'header',
+                        'variable' => $name,
+                        'value'    => $header[ 'value' ]
+                    ]
+                ],
+                'desc'  => $header[ 'desc' ] . ' ' . $note
+            ];
+        }
+
+        return $snippets;
+    } // End security_header_snippets()
+
+
+    /**
+     * Key used to match a snippet line to code found in the file.
+     * Header names are case-insensitive, so they are lowercased and prefixed to avoid clashing with constants.
+     *
+     * @param string $prefix   Line prefix.
+     * @param string $variable Line variable.
+     * @return string
+     */
+    public static function block_key( $prefix, $variable ) : string {
+        return $prefix === 'header' ? 'header:' . strtolower( $variable ) : $variable;
+    } // End block_key()
+
+
+    /**
+     * Build the wp-config line that sends a header.
+     *
+     * @param string $name  Header name.
+     * @param string $value Header value.
+     * @return string
+     */
+    public static function header_code( $name, $value ) : string {
+        $header = $name . ': ' . $value;
+
+        if ( strpos( $header, "'" ) !== false ) {
+            $header = '"' . addcslashes( $header, '"\\$' ) . '"';
+        } else {
+            $header = "'" . addcslashes( $header, '\\' ) . "'";
+        }
+
+        return "if ( PHP_SAPI !== 'cli' && ! headers_sent() ) header( " . $header . " );";
+    } // End header_code()
+
+
+    /**
+     * Regex that finds the file line for a snippet line definition.
+     *
+     * @param array $line_def Snippet line definition.
+     * @return string
+     */
+    public static function line_pattern( $line_def ) : string {
+        $prefix   = isset( $line_def[ 'prefix' ] ) ? $line_def[ 'prefix' ] : '';
+        $variable = isset( $line_def[ 'variable' ] ) ? $line_def[ 'variable' ] : '';
+
+        if ( $prefix === 'header' ) {
+            return '/^\s*(?:if\s*\(.*\)\s*)?header\s*\(\s*[\'"]' . preg_quote( $variable, '/' ) . '\s*:/i';
+        }
+        if ( in_array( $prefix, [ 'define', '@ini_set' ], true ) && $variable !== '' ) {
+            return '/^\s*' . preg_quote( $prefix, '/' ) . '\s*\(\s*[\'"]' . preg_quote( $variable, '/' ) . '[\'"]/i';
+        }
+        if ( $variable !== '' ) {
+            return '/^\s*' . preg_quote( $prefix, '/' ) . '\s*\(\s*' . preg_quote( $variable, '/' ) . '/i';
+        }
+        return '/^\s*' . preg_quote( $prefix, '/' ) . '\s*\(/i';
+    } // End line_pattern()
+
+
+    /**
+     * Find the file line indexes that belong to a snippet.
+     *
+     * @param array $snippet Snippet data.
+     * @param array $lines   File lines.
+     * @return array
+     */
+    public static function find_snippet_line_indexes( $snippet, $lines ) : array {
+        $indexes = [];
+        if ( empty( $snippet[ 'lines' ] ) || ! is_array( $snippet[ 'lines' ] ) ) {
+            return $indexes;
+        }
+
+        foreach ( $snippet[ 'lines' ] as $line_def ) {
+            $pattern = self::line_pattern( $line_def );
+            foreach ( $lines as $i => $line ) {
+                if ( preg_match( $pattern, $line ) ) {
+                    $indexes[] = $i;
+                }
+            }
+        }
+
+        $indexes = array_unique( $indexes );
+        sort( $indexes );
+
+        return $indexes;
+    } // End find_snippet_line_indexes()
+
+
+    /**
+     * Split submitted snippet code into file lines.
+     *
+     * @param string $code Submitted code.
+     * @return array
+     */
+    public static function code_to_lines( $code ) : array {
+        $code = str_replace( '<br>', "\n", (string) $code );
+        $code_lines = [];
+
+        foreach ( preg_split( "/\r\n|\n|\r/", $code ) as $line ) {
+            $line = rtrim( $line );
+            if ( trim( $line ) === '' ) {
+                continue;
+            }
+            if ( ! in_array( substr( $line, -1 ), [ ';', '{', '}' ], true ) ) {
+                $line .= ';';
+            }
+            $code_lines[] = $line;
+        }
+
+        return $code_lines;
+    } // End code_to_lines()
 
 
     /**
@@ -493,7 +641,7 @@ class WpConfig {
      * Check if a snippet already exists.
      *
      * @param array $snippets The existing snippets.
-     * @param array $lines    The lines to check.
+     * @param array $snippet  The snippet to check.
      * @return string|false
      */
     public static function does_snippet_key_exist( $snippets, $snippet ) {
@@ -565,6 +713,17 @@ class WpConfig {
             }
         }
 
+        // Header lines, including ones inside an if block
+        foreach ( preg_split( "/\r\n|\n|\r/", $raw_contents ) as $line ) {
+            if ( preg_match( '/^\s*(?:if\s*\(.*\)\s*)?header\s*\(\s*([\'"])([A-Za-z0-9-]+)\s*:\s*(.*?)\1/i', $line, $match ) ) {
+                $current_variables[ self::block_key( 'header', $match[2] ) ] = [
+                    'code'  => rtrim( trim( $line ), ';' ),
+                    'value' => $match[3],
+                    'type'  => 'header',
+                ];
+            }
+        }
+
         return $current_variables;
     } // End extract_snippets_from_content()
 
@@ -573,6 +732,7 @@ class WpConfig {
      * Get the current code lines for a specific line.
      *
      * @param array $lines The line data.
+     * @param array $current_blocks The current blocks to check against.
      * @return array
      */
     public static function get_current_code_lines( $lines, $current_blocks ) : array {
@@ -599,11 +759,15 @@ class WpConfig {
                 $display_value = $value; // numeric values
             }
 
-            if ( isset( $current_blocks[ $variable ] ) ) {
-                $current_code[] = $current_blocks[ $variable ][ 'code' ] . ';';
+            $block_key = self::block_key( $prefix, $variable );
+
+            if ( isset( $current_blocks[ $block_key ] ) ) {
+                $current_code[] = $current_blocks[ $block_key ][ 'code' ] . ';';
             } else {
                 $detected = false;
-                if ( in_array( $prefix, [ 'define', '@ini_set' ], true ) && $variable !== '' ) {
+                if ( $prefix === 'header' ) {
+                    $current_code[] = self::header_code( $variable, (string) $value );
+                } elseif ( in_array( $prefix, [ 'define', '@ini_set' ], true ) && $variable !== '' ) {
                     $current_code[] = $prefix . "( '" . $variable . "', " . $display_value . " );";
                 } else {
                     $current_code[] = $prefix . "( " . $display_value . " );";
@@ -685,7 +849,8 @@ class WpConfig {
 
 
     /**
-     * Validate the content string and return an array of errors.
+     * Validate the content string.
+     * Errors block the save. Warnings can be reviewed and saved anyway.
      *
      * @param string $content The file content.
      * @param string $temp_file The temporary file path.
@@ -695,10 +860,24 @@ class WpConfig {
     public static function validate_file( $content, $temp_file ) : array {
         $errors = [];
 
-        // --- 1. Minimum required check ---
-        $required_constants = self::core_constants();
+        // --- 1. Syntax check: parsed with the site's own PHP version and never executed ---
+        try {
+            $tokens = token_get_all( $content, TOKEN_PARSE );
+        } catch ( \ParseError $e ) {
+            $errors[] = [
+                'message' => esc_html( $e->getMessage() ),
+                'line'    => $e->getLine(),
+            ];
+            $tokens = token_get_all( $content );
+        }
+
+        // --- 2. Required items ---
+        if ( strpos( ltrim( $content ), '<?php' ) !== 0 ) {
+            $errors[] = __( 'wp-config.php must start with &lt;?php.', 'dev-debug-tools' );
+        }
+
         $missing = [];
-        foreach ( $required_constants as $constant ) {
+        foreach ( self::core_constants() as $constant ) {
             if ( stripos( $content, $constant ) === false ) {
                 $missing[] = $constant;
             }
@@ -707,108 +886,164 @@ class WpConfig {
             $errors[] = __( 'Missing required items: ', 'dev-debug-tools' ) . ' <code>' . implode( '</code>, <code>', $missing ) . '</code>';
         }
 
-        // --- 2. Required ABSPATH check ---
-        if ( ! preg_match( '/define\(\s*[\'"]ABSPATH[\'"]\s*,/', $content ) ) {
+        if ( ! preg_match( '/define\s*\(\s*[\'"]ABSPATH[\'"]\s*,/', $content ) ) {
             $errors[] = __( 'Missing ABSPATH definition.', 'dev-debug-tools' );
         }
 
-        // --- 3. Required table prefix check ---
-        if ( ! preg_match( '/\$table_prefix\s*=\s*[\'"][^\'"]+[\'"]\s*;/', $content ) ) {
-            $errors[] = __( 'Missing or invalid $table_prefix definition.', 'dev-debug-tools' );
-        }
-
-        // --- 4. Requiring once wp-settings.php ---
         if ( ! preg_match( '/require_once\s*(?:\(\s*)?ABSPATH\s*\.\s*[\'"]wp-settings\.php[\'"]\s*(?:\))?\s*;/', $content ) ) {
             $errors[] = __( 'Missing require_once for wp-settings.php.', 'dev-debug-tools' );
         }
 
-        // --- 5. Direct execution check ---
-        $output     = [];
-        $return_var = null;
-
-        if ( is_callable( 'exec' ) ) {
-            @exec( 'php -v 2>&1', $version_output, $version_status );
-
-            if ( $version_status === 0 ) {
-                @exec( 'php ' . escapeshellarg( $temp_file ) . ' 2>&1', $output, $return_var );
-            } else {
-                apply_filters( 'ddtt_log_error', 'validate_file', new \Exception( 'PHP CLI binary not found; skipping PHP syntax check.' ), [ 'step' => 'syntax_check' ] );
-            }
-        } else {
-            apply_filters( 'ddtt_log_error', 'validate_file', new \Exception( 'exec() function is disabled; skipping PHP syntax check.' ), [ 'step' => 'syntax_check' ] );
-        }
-
-        if ( ! empty( $output ) || ( isset( $return_var ) && $return_var !== 0 ) ) {
-            if ( ! is_array( $output ) ) {
-                $output = [ (string) $output ];
-            }
-
-            $error_msg = implode( "\n", array_filter( $output ) );
-            $line_num  = preg_match( '/on line (\d+)/i', $error_msg, $matches ) ? intval( $matches[1] ) : null;
-
-            if ( ! empty( $error_msg ) ) {
-                $errors[] = $line_num
-                    ? $error_msg . ' (line ' . $line_num . ')'
-                    : $error_msg;
-            }
-        }
-
-        // --- 6. Database connection check ---
-        $db_name = $db_user = $db_password = $db_host = $table_prefix = null;
-        foreach ( [ 'DB_NAME','DB_USER','DB_PASSWORD','DB_HOST' ] as $constant ) {
-            if ( preg_match( "/define\(\s*['\"]{$constant}['\"]\s*,\s*['\"](.+?)['\"]\s*\)/i", $content, $matches ) ) {
-                ${strtolower( $constant )} = $matches[1];
-            }
-        }
-        if ( preg_match( '/\$table_prefix\s*=\s*[\'"]([^\'"]+)[\'"]\s*;/', $content, $matches ) ) {
-            $table_prefix = $matches[1];
-        }
-
-        if ( $db_name && $db_user && $db_password && $db_host ) {
+        // --- 3. Table prefix: only checked against the database when it is a plain string ---
+        if ( ! preg_match( '/\$table_prefix\s*=/', $content ) ) {
+            $errors[] = __( 'Missing $table_prefix definition.', 'dev-debug-tools' );
+        } elseif ( preg_match( '/\$table_prefix\s*=\s*[\'"]([^\'"]+)[\'"]\s*;/', $content, $matches ) ) {
             global $wpdb;
-
-            if ( $db_name && $db_user && $db_password && $db_host ) {
-
-                // Test connection by trying to query a known table
-                $table_to_check = $table_prefix . 'options';
-                $table_exists   = $wpdb->get_var( $wpdb->prepare( // phpcs:ignore
-                    "SHOW TABLES LIKE %s",
-                    $table_to_check
-                ) );
-
-                if ( ! $table_exists ) {
-                    $errors[] = __( 'The table prefix does not match any WordPress tables in the database.', 'dev-debug-tools' );
-                }
-
-            } else {
-                $errors[] = __( 'Cannot test database connection; one or more DB constants are missing or not in the expected format.', 'dev-debug-tools' );
+            $table_exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $matches[1] . 'options' ) ); // phpcs:ignore
+            if ( ! $table_exists ) {
+                $errors[] = __( 'The table prefix does not match any WordPress tables in the database.', 'dev-debug-tools' );
             }
-        } else {
-            $errors[] = __( 'Cannot test database connection; one or more DB constants are missing or not in the expected format.', 'dev-debug-tools' );
         }
 
-        // --- 7. Additional checks ---
-        if ( strpos( ltrim( $content ), '<?php' ) !== 0 ) {
-            $errors[] = __( 'wp-config.php must start with &lt;?php.', 'dev-debug-tools' );
-        }
-        if ( preg_match( '/\?>\s*$/', $content ) ) {
-            $errors[] = __( 'wp-config.php should not have a closing ?> tag.', 'dev-debug-tools' );
-        }
-        if ( preg_match( '/^\s*(echo|print|var_dump|dpr|ddtt_print_r)\s*\(/m', $content ) ) {
-            $errors[] = __( 'wp-config.php should not output content directly (echo, print, var_dump, etc).', 'dev-debug-tools' );
-        }
-        if ( preg_match( '/\b(eval|exec|shell_exec|system|passthru|popen|proc_open|curl_exec|curl_multi_exec|file_get_contents|file_put_contents)\b/i', $content ) ) {
-            $errors[] = __( 'wp-config.php should not use potentially dangerous functions.', 'dev-debug-tools' );
-        }
-        if ( preg_match( '/^\s*(ob_start|ob_get_clean|ob_get_contents|ob_end_clean)\s*\(/m', $content ) ) {
-            $errors[] = __( 'wp-config.php should not use output buffering functions.', 'dev-debug-tools' );
-        }
-        if ( preg_match( '/<html|<body|<div|<span|<script/i', $content ) ) {
-            $errors[] = __( 'HTML output detected in wp-config.php.', 'dev-debug-tools' );
-        }
-
-        return $errors;
+        return [
+            'errors'   => $errors,
+            'warnings' => self::find_risky_code( $tokens ),
+        ];
     } // End validate_file()
+
+
+    /**
+     * Find code that is valid PHP but risky in wp-config.php. Comments and strings are skipped.
+     *
+     * @param array $tokens Tokens from token_get_all().
+     * @return array
+     */
+    public static function find_risky_code( $tokens ) : array {
+        $warnings = [];
+
+        $risky_functions = [ 'exec', 'shell_exec', 'system', 'passthru', 'popen', 'proc_open', 'pcntl_exec', 'curl_exec', 'curl_multi_exec', 'file_get_contents', 'file_put_contents', 'fopen', 'assert', 'base64_decode', 'gzinflate', 'gzuncompress', 'str_rot13' ];
+        $output_functions = [ 'var_dump', 'print_r', 'printf', 'vprintf', 'dpr', 'ddtt_print_r' ];
+        $buffer_functions = [ 'ob_start', 'ob_get_clean', 'ob_get_contents', 'ob_end_clean', 'ob_end_flush' ];
+        $not_calls = [ T_OBJECT_OPERATOR, T_NULLSAFE_OBJECT_OPERATOR, T_DOUBLE_COLON, T_FUNCTION, T_NEW, T_CONST ];
+        $skip = [ T_WHITESPACE, T_COMMENT, T_DOC_COMMENT ];
+
+        $tokens = array_values( $tokens );
+        $count = count( $tokens );
+        $last_code_index = null;
+
+        for ( $i = 0; $i < $count; $i++ ) {
+            $token = $tokens[ $i ];
+
+            if ( ! is_array( $token ) ) {
+                if ( $token === '`' ) {
+                    $line = self::token_line( $tokens, $i );
+                    $warnings[] = [
+                        'message' => __( 'Backticks run shell commands. Confirm this belongs here; unexpected code like this in wp-config.php is a common sign of malware.', 'dev-debug-tools' ),
+                        'line'    => $line,
+                    ];
+                    while ( ++$i < $count && $tokens[ $i ] !== '`' );
+                }
+                $last_code_index = $i;
+                continue;
+            }
+
+            if ( in_array( $token[0], $skip, true ) ) {
+                continue;
+            }
+
+            if ( $token[0] === T_EVAL ) {
+                $warnings[] = [
+                    /* translators: %s: function name */
+                    'message' => sprintf( __( '<code>%s()</code> can run commands, read or write files, or hide code. Confirm it belongs here; unexpected code like this in wp-config.php is a common sign of malware.', 'dev-debug-tools' ), 'eval' ),
+                    'line'    => $token[2],
+                ];
+            } elseif ( in_array( $token[0], [ T_ECHO, T_PRINT, T_INLINE_HTML ], true ) && ! ( $token[0] === T_INLINE_HTML && trim( $token[1] ) === '' && $i === $count - 1 ) ) {
+                $name = $token[0] === T_INLINE_HTML ? __( 'Text outside of the PHP tags', 'dev-debug-tools' ) : '<code>' . esc_html( strtolower( $token[1] ) ) . '</code>';
+                $warnings[] = [
+                    /* translators: %s: statement name */
+                    'message' => sprintf( __( '%s sends output before WordPress loads, which can break redirects, logins, and headers.', 'dev-debug-tools' ), $name ),
+                    'line'    => $token[2],
+                ];
+            } elseif ( in_array( $token[0], [ T_STRING, T_NAME_FULLY_QUALIFIED ], true ) ) {
+                $name = strtolower( ltrim( $token[1], '\\' ) );
+                $is_call = self::next_code_token( $tokens, $i ) === '(' && ( $last_code_index === null || ! is_array( $tokens[ $last_code_index ] ) || ! in_array( $tokens[ $last_code_index ][0], $not_calls, true ) );
+
+                if ( $is_call ) {
+                    if ( in_array( $name, $risky_functions, true ) ) {
+                        /* translators: %s: function name */
+                        $message = __( '<code>%s()</code> can run commands, read or write files, or hide code. Confirm it belongs here; unexpected code like this in wp-config.php is a common sign of malware.', 'dev-debug-tools' );
+                    } elseif ( in_array( $name, $output_functions, true ) ) {
+                        /* translators: %s: function name */
+                        $message = __( '<code>%s()</code> sends output before WordPress loads, which can break redirects, logins, and headers.', 'dev-debug-tools' );
+                    } elseif ( in_array( $name, $buffer_functions, true ) ) {
+                        /* translators: %s: function name */
+                        $message = __( '<code>%s()</code> changes output buffering before WordPress loads, which can interfere with caching plugins.', 'dev-debug-tools' );
+                    } else {
+                        $message = '';
+                    }
+
+                    if ( $message !== '' ) {
+                        $warnings[] = [
+                            'message' => sprintf( $message, esc_html( $name ) ),
+                            'line'    => $token[2],
+                        ];
+                    }
+                }
+            } elseif ( $token[0] === T_CLOSE_TAG && self::next_code_token( $tokens, $i ) === null ) {
+                $warnings[] = [
+                    'message' => __( 'Remove the closing <code>?&gt;</code> tag. Any space or line break after it is sent as output and can break redirects and headers.', 'dev-debug-tools' ),
+                    'line'    => $token[2],
+                ];
+            }
+
+            $last_code_index = $i;
+        }
+
+        return $warnings;
+    } // End find_risky_code()
+
+
+    /**
+     * Get the next token that is not whitespace or a comment.
+     *
+     * @param array $tokens Tokens.
+     * @param int   $index  Current index.
+     * @return string|null Token text, or null at the end of the file.
+     */
+    private static function next_code_token( $tokens, $index ) : ?string {
+        $count = count( $tokens );
+        for ( $i = $index + 1; $i < $count; $i++ ) {
+            $token = $tokens[ $i ];
+            if ( is_array( $token ) ) {
+                if ( in_array( $token[0], [ T_WHITESPACE, T_COMMENT, T_DOC_COMMENT ], true ) ) {
+                    continue;
+                }
+                if ( $token[0] === T_INLINE_HTML && trim( $token[1] ) === '' ) {
+                    continue;
+                }
+                return $token[1];
+            }
+            return $token;
+        }
+        return null;
+    } // End next_code_token()
+
+
+    /**
+     * Get the line number of a single-character token from the nearest token before it.
+     *
+     * @param array $tokens Tokens.
+     * @param int   $index  Current index.
+     * @return int|null
+     */
+    private static function token_line( $tokens, $index ) : ?int {
+        for ( $i = $index; $i >= 0; $i-- ) {
+            if ( is_array( $tokens[ $i ] ) ) {
+                return $tokens[ $i ][2] + substr_count( $tokens[ $i ][1], "\n" );
+            }
+        }
+        return null;
+    } // End token_line()
 
 
     /**
@@ -824,65 +1059,70 @@ class WpConfig {
         $remove = isset( $changes[ 'remove' ] ) && is_array( $changes[ 'remove' ] ) ? $changes[ 'remove' ] : [];
         $update = isset( $changes[ 'update' ] ) && is_array( $changes[ 'update' ] ) ? $changes[ 'update' ] : [];
 
-        // 3a. Apply updates (replace matching lines)
+        // 3a. Apply updates: replace the snippet's first matching line, drop its other matching lines, keep the original indent
+        $replacements = [];
         foreach ( $update as $snippet ) {
+            $key = isset( $snippet[ 'key' ] ) ? sanitize_text_field( $snippet[ 'key' ] ) : '';
+            if ( ! isset( $all_snippets[ $key ] ) ) {
+                continue;
+            }
+
+            $indexes = self::find_snippet_line_indexes( $all_snippets[ $key ], $lines );
+            if ( empty( $indexes ) ) {
+                continue;
+            }
+
+            $first = array_shift( $indexes );
+            $indent = preg_match( '/^\s*/', $lines[ $first ], $indent_match ) ? $indent_match[0] : '';
+            $replacements[ $first ] = array_map( function( $code_line ) use ( $indent ) {
+                return $indent . $code_line;
+            }, self::code_to_lines( $snippet[ 'code' ] ?? '' ) );
+
+            foreach ( $indexes as $i ) {
+                $replacements[ $i ] = [];
+            }
+        }
+
+        if ( ! empty( $replacements ) ) {
+            $updated = [];
             foreach ( $lines as $i => $line ) {
-                if ( stripos( $line, $snippet[ 'key' ] ) !== false ) {
-                    $code = rtrim( $snippet[ 'code' ], ';' );
-                    $lines[ $i ] = $code . ';';
+                if ( isset( $replacements[ $i ] ) ) {
+                    $updated = array_merge( $updated, $replacements[ $i ] );
+                } else {
+                    $updated[] = $line;
                 }
             }
+            $lines = $updated;
         }
 
         // 3b. Remove snippets: mark indices to remove (snippet line, preceding comment block directly above it, and a single empty line after)
         $to_remove = [];
-        $total     = count( $lines );
         foreach ( $remove as $key ) {
             if ( ! isset( $all_snippets[ $key ] ) ) {
                 continue;
             }
-            $snippet = $all_snippets[ $key ];
-            if ( empty( $snippet[ 'lines' ] ) ) {
-                continue;
-            }
 
-            foreach ( $snippet[ 'lines' ] as $line_def ) {
-                $prefix   = isset( $line_def[ 'prefix' ] ) ? $line_def[ 'prefix' ] : '';
-                $variable = isset( $line_def[ 'variable' ] ) ? $line_def[ 'variable' ] : '';
+            foreach ( self::find_snippet_line_indexes( $all_snippets[ $key ], $lines ) as $i ) {
+                $to_remove[ $i ] = true;
 
-                // Build a regex pattern for this line
-                if ( in_array( $prefix, [ 'define', '@ini_set' ], true ) && $variable !== '' ) {
-                    $pattern = '/^\s*' . preg_quote( $prefix, '/' ) . '\s*\(\s*[\'"]' . preg_quote( $variable, '/' ) . '[\'"]/i';
-                } elseif ( $variable !== '' ) {
-                    $pattern = '/^\s*' . preg_quote( $prefix, '/' ) . '\s*\(\s*' . preg_quote( $variable, '/' ) . '/i';
-                } else {
-                    $pattern = '/^\s*' . preg_quote( $prefix, '/' ) . '\s*\(/i';
+                // Remove preceding comment block directly above
+                $j = $i - 1;
+                while ( $j >= 0 ) {
+                    $prev_line_trim = trim( $lines[ $j ] );
+                    if ( $prev_line_trim === '' ) {
+                        break;
+                    }
+                    if ( preg_match( '/^[\/\*]/', $prev_line_trim ) ) {
+                        $to_remove[ $j ] = true;
+                        $j--;
+                        continue;
+                    }
+                    break;
                 }
 
-                for ( $i = 0; $i < $total; $i++ ) {
-                    if ( preg_match( $pattern, $lines[ $i ] ) ) {
-                        $to_remove[ $i ] = true;
-
-                        // Remove preceding comment block directly above
-                        $j = $i - 1;
-                        while ( $j >= 0 ) {
-                            $prev_line_trim = trim( $lines[ $j ] );
-                            if ( $prev_line_trim === '' ) {
-                                break;
-                            }
-                            if ( preg_match( '/^[\/\*]/', $prev_line_trim ) ) {
-                                $to_remove[ $j ] = true;
-                                $j--;
-                                continue;
-                            }
-                            break;
-                        }
-
-                        // Remove one blank line immediately after
-                        if ( isset( $lines[ $i + 1 ] ) && trim( $lines[ $i + 1 ] ) === '' ) {
-                            $to_remove[ $i + 1 ] = true;
-                        }
-                    }
+                // Remove one blank line immediately after
+                if ( isset( $lines[ $i + 1 ] ) && trim( $lines[ $i + 1 ] ) === '' ) {
+                    $to_remove[ $i + 1 ] = true;
                 }
             }
         }
@@ -917,13 +1157,7 @@ class WpConfig {
                 $label = wp_strip_all_tags( $all_snippets[ $snippet[ 'key' ] ][ 'label' ] );
                 $add_lines[] = '/** ' . $label . ' */';
             }
-            $snippet_code = rtrim( $snippet[ 'code' ], ';' );
-            // Split by actual line breaks to preserve each line as a separate array element
-            $snippet_code = str_replace( '<br>', "\n", $snippet_code );
-            $snippet_lines = preg_split("/\r\n|\n|\r/", $snippet_code);
-            foreach ( $snippet_lines as $line ) {
-                $add_lines[] = rtrim( $line, ';' ) . ';';
-            }
+            $add_lines = array_merge( $add_lines, self::code_to_lines( $snippet[ 'code' ] ?? '' ) );
             $add_lines[] = ''; // Blank line after each snippet block
         }
 
