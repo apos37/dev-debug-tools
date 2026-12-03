@@ -296,3 +296,24 @@
     width: 100%;
     margin-bottom: 10px;
 }
+
+
+/* Reports */
+
+.ddtt-security-reports {
+    margin-top: 2rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--color-border);
+}
+
+.ddtt-security-confirm {
+    display: block;
+    margin-bottom: 8px;
+}
+
+.ddtt-security-report-buttons {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 1rem;
+}

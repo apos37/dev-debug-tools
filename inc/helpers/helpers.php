@@ -2201,6 +2201,43 @@ class Helpers {
 
 
     /**
+     * Get the absolute path from the Debug Log Path setting, only if it differs from the WordPress default
+     *
+     * @return string Empty if the setting is unset or points to wp-content/debug.log
+     */
+    public static function get_custom_debug_log_path() : string {
+        $path = trim( (string) get_option( 'ddtt_debug_log_path', '' ) );
+        if ( $path === '' ) {
+            return '';
+        }
+
+        $path = wp_normalize_path( $path );
+        if ( $path[ 0 ] !== '/' && ! preg_match( '#^[a-z]:/#i', $path ) ) {
+            $path = wp_normalize_path( ABSPATH . $path );
+        }
+
+        return $path === wp_normalize_path( WP_CONTENT_DIR . '/debug.log' ) ? '' : $path;
+    } // End get_custom_debug_log_path()
+
+
+    /**
+     * Resolve a path to absolute. A leading slash is kept as absolute if the file or its top-level server folder exists, otherwise the path is relative to the WordPress root.
+     *
+     * @param string $path Absolute or relative path.
+     * @return string
+     */
+    public static function resolve_path( $path ) : string {
+        $path = wp_normalize_path( $path );
+        $top  = '/' . strtok( ltrim( $path, '/' ), '/' );
+        if ( strpos( $path, wp_normalize_path( ABSPATH ) ) === 0 || preg_match( '#^[a-z]:/#i', $path ) || ( str_starts_with( $path, '/' ) && ( file_exists( $path ) || ( $top !== $path && is_dir( $top ) ) ) ) ) {
+            return $path;
+        }
+
+        return wp_normalize_path( ABSPATH . ltrim( $path, '/' ) );
+    } // End resolve_path()
+
+
+    /**
      * Check if a filesystem path exists and is readable
      *
      * @param string $path The filesystem path to check.
@@ -2215,12 +2252,7 @@ class Helpers {
             return false;
         }
 
-        // Normalize path — if it's not absolute, prepend ABSPATH.
-        if ( strpos( $path, ABSPATH ) !== 0 ) {
-            $path = wp_normalize_path( ABSPATH . ltrim( $path, '/' ) );
-        } else {
-            $path = wp_normalize_path( $path );
-        }
+        $path = self::resolve_path( $path );
 
         return $wp_filesystem->exists( $path ) && $wp_filesystem->is_readable( $path );
     } // End path_exists()

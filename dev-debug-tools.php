@@ -3,7 +3,7 @@
  * Plugin Name:         Developer Debug Tools
  * Plugin URI:          https://pluginrx.com/plugin/dev-debug-tools/
  * Description:         WordPress debugging and testing tools for developers
- * Version:             3.1.0
+ * Version:             3.1.0.1
  * Requires at least:   6.0
  * Requires PHP:        8.0
  * Author:              PluginRx

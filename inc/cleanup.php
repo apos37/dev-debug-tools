@@ -103,6 +103,7 @@ class Cleanup {
 
             // Activity Log
             'activity',
+            'activity_max_days',
             'activity_updating_usermeta_skip_keys',
             'activity_updating_postmeta_skip_keys',
             'activity_updating_setting_skip_keys',
@@ -189,6 +190,7 @@ class Cleanup {
         return [
             'admin_bar_wp_logo',
             'admin_bar_logs',
+            'admin_bar_activity',
             'admin_bar_resources',
             'admin_bar_user_id',
             'admin_bar_page_loaded',
@@ -308,7 +310,9 @@ class Cleanup {
             'reset_plugin_data_now', // class-settings.php > ajax_reset_plugin_data()
             'last_error', // class-dashboard.php > download_status_report(),
             'testing_code', // class-dashboard.php > ajax_test_code(),
-            'activity_log_dir' // class-activity.php > log_location()
+            'activity_log_dir', // class-activity.php > log_location()
+            'total_activity_count', // class-logs.php > cache_total_error_count()
+            'security_report', // class-security-report.php > save_from_request()
         ];
     } // End get_page_specific_options()
 

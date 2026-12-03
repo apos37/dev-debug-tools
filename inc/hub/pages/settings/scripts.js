@@ -58,6 +58,41 @@ jQuery( function( $ ) {
         $( this ).closest( '.ddtt-text-field-wrap' ).remove();
     } );
 
+    function setVerifyBusy( button, text ) {
+        button.prop( 'disabled', true )
+            .removeClass( 'ddtt-status-verified ddtt-status-failed' )
+            .html( '<span class="ddtt-spinner" aria-hidden="true"></span> ' )
+            .append( document.createTextNode( text ) );
+    }
+
+    function setVerifyResult( button, passed ) {
+        button.prop( 'disabled', false )
+            .removeClass( 'ddtt-status-verified ddtt-status-failed' )
+            .addClass( passed ? 'ddtt-status-verified' : 'ddtt-status-failed' )
+            .text( passed ? ddtt_settings.i18n.verified : ddtt_settings.i18n.failed );
+    }
+
+    function createLogFile( button, path ) {
+        setVerifyBusy( button, ddtt_settings.i18n.creating );
+
+        $.post( ajaxurl, {
+            action: 'ddtt_create_settings_log',
+            nonce: ddtt_settings.nonce,
+            key: button.data( 'key' ),
+            path: path,
+        } )
+        .done( function( response ) {
+            if ( ! response.success ) {
+                alert( response.data && response.data.message ? response.data.message : ddtt_settings.i18n.createError );
+            }
+            setVerifyResult( button, response.success );
+        } )
+        .fail( function() {
+            alert( ddtt_settings.i18n.createError );
+            setVerifyResult( button, false );
+        } );
+    }
+
     $( document ).on( 'click', '.ddtt-verify-path', function( e ) {
         e.preventDefault();
 
@@ -79,32 +114,45 @@ jQuery( function( $ ) {
 
         if ( ! path ) {
             alert( failMsg );
-            button.removeClass( 'ddtt-status-verified ddtt-status-failed' ).addClass( 'ddtt-status-failed' ).text( ddtt_settings.i18n.failed );
+            setVerifyResult( button, false );
             return;
         }
 
-        button.prop( 'disabled', true ).removeClass( 'ddtt-status-verified ddtt-status-failed' ).text( ddtt_settings.i18n.verifying );
+        setVerifyBusy( button, ddtt_settings.i18n.verifying );
 
         $.post( ajaxurl, {
             action: isUrl ? 'ddtt_verify_settings_url' : 'ddtt_verify_settings_path',
             nonce: ddtt_settings.nonce,
+            key: button.data( 'key' ),
             path: path,
         } )
         .done( function( response ) {
-            if ( response.success && response.data.exists ) {
-                button.text( ddtt_settings.i18n.verified ).addClass( 'ddtt-status-verified' );
-            } else {
-                const msg = failMsg + ( response.data.path ? ' — ' + response.data.path : '' );
-                alert( msg );
-                button.text( ddtt_settings.i18n.failed ).addClass( 'ddtt-status-failed' );
+            const data = response.data || {};
+            if ( response.success && data.exists ) {
+                setVerifyResult( button, true );
+                return;
             }
+
+            if ( response.success && data.can_create ) {
+                let question = data.folder_exists ? ddtt_settings.i18n.createFile : ddtt_settings.i18n.createFolder;
+                question += '\n\n' + data.path;
+                if ( data.in_root ) {
+                    question += '\n\n' + ddtt_settings.i18n.createPublic;
+                }
+
+                if ( confirm( question ) ) {
+                    createLogFile( button, path );
+                    return;
+                }
+            } else {
+                alert( failMsg + ( data.path ? ' — ' + data.path : '' ) );
+            }
+
+            setVerifyResult( button, false );
         } )
         .fail( function() {
             alert( ddtt_settings.i18n.verifyError );
-            button.text( ddtt_settings.i18n.failed ).addClass( 'ddtt-status-failed' );
-        } )
-        .always( function() {
-            button.prop( 'disabled', false );
+            setVerifyResult( button, false );
         } );
     } );
 

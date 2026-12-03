@@ -234,6 +234,12 @@ class Settings {
                         'type'      => 'checkboxes',
                         'choices'   => $activity_options,
                     ],
+                    'activity_max_days' => [
+                        'title'     => __( 'Max Days to Keep Activity', 'dev-debug-tools' ),
+                        'desc'      => __( 'Activity log entries older than this number of days are deleted. Set to 0 to keep all entries.', 'dev-debug-tools' ),
+                        'type'      => 'number',
+                        'default'   => 30,
+                    ],
                     'activity_updating_usermeta_skip_keys' => [
                         'title'     => __( 'Skip User Meta Keys', 'dev-debug-tools' ),
                         'desc'      => __( 'Enter user meta keys (comma-separated) to exclude from the activity log. Use asterisks (*) as wildcards for prefixes or suffixes. For example, "wp_*" excludes all keys starting with "wp_".', 'dev-debug-tools' ),
@@ -816,6 +822,12 @@ class Settings {
                         'type'      => 'checkbox',
                         'default'   => true,
                     ],
+                    'admin_bar_activity' => [
+                        'title'     => __( 'Add Activity Log Count', 'dev-debug-tools' ),
+                        'desc'      => __( 'Add the number of activity log entries to the admin bar. Combined with the error count if both are enabled.', 'dev-debug-tools' ),
+                        'type'      => 'checkbox',
+                        'default'   => false,
+                    ],
                     'admin_bar_debug' => [
                         'title'     => __( 'Indicate WP_DEBUG is Enabled', 'dev-debug-tools' ),
                         'desc'      => __( 'Add faint red stripes to the admin bar when WP_DEBUG is enabled.', 'dev-debug-tools' ),
@@ -1219,6 +1231,7 @@ class Settings {
         add_action( 'wp_ajax_ddtt_reset_all_plugin_data', [ $this, 'ajax_reset_all_plugin_data' ] );
         $this->handle_downloads();
         add_action( 'wp_ajax_ddtt_settings_import', [ $this, 'ajax_settings_import' ] );
+        add_action( 'wp_ajax_ddtt_create_settings_log', [ $this, 'ajax_create_settings_log' ] );
     } // End __construct()
     
 
@@ -1641,11 +1654,7 @@ class Settings {
 
             // Check if the path exists
             if ( $value ) {
-                if ( strpos( $value, ABSPATH ) !== 0 ) {
-                    $path = wp_normalize_path( ABSPATH . ltrim( $value, '/' ) );
-                } else {
-                    $path = wp_normalize_path( $value );
-                }
+                $path        = Helpers::resolve_path( $value );
                 $path_exists = file_exists( $path ) && is_readable( $path );
                 $class = $path_exists ? ' ddtt-status-verified' : ' ddtt-status-failed';
                 $label = $path_exists ? __( 'Verified', 'dev-debug-tools' ) : __( 'Failed', 'dev-debug-tools' );
@@ -2031,6 +2040,11 @@ class Settings {
                 'verifySuccess' => __( 'Good news! File exists at this path.', 'dev-debug-tools' ),
                 'verifyFail'    => __( 'Uh oh! File does not exist at this path.', 'dev-debug-tools' ),
                 'verifyError'   => __( 'Error verifying path.', 'dev-debug-tools' ),
+                'createFile'    => __( 'The log file does not exist yet. Create it now?', 'dev-debug-tools' ),
+                'createFolder'  => __( 'The folder does not exist. Create the folder and log file now?', 'dev-debug-tools' ),
+                'createPublic'  => __( 'Warning: This location is inside the WordPress root, so the log may be publicly readable.', 'dev-debug-tools' ),
+                'creating'      => __( 'Creating...', 'dev-debug-tools' ),
+                'createError'   => __( 'Error creating the log file.', 'dev-debug-tools' ),
                 'verifyUrlFail' => __( 'Uh oh! This URL did not return HTTP 200.', 'dev-debug-tools' ),
                 'saving'        => __( 'Saving...', 'dev-debug-tools' ),
                 'saved'         => __( 'Saved', 'dev-debug-tools' ),
@@ -2108,20 +2122,64 @@ class Settings {
             wp_send_json_error( [ 'message' => __( 'No path provided', 'dev-debug-tools' ) ] );
         }
 
-        // Convert relative path to absolute if needed
-        if ( strpos( $path, ABSPATH ) !== 0 ) {
-            $path = wp_normalize_path( ABSPATH . ltrim( $path, '/' ) );
-        } else {
-            $path = wp_normalize_path( $path );
-        }
-
+        $key    = isset( $_POST[ 'key' ] ) ? sanitize_key( wp_unslash( $_POST[ 'key' ] ) ) : '';
+        $path   = Helpers::resolve_path( $path );
         $exists = file_exists( $path );
 
         wp_send_json_success( [
-            'exists' => $exists,
-            'path'   => $path,
+            'exists'        => $exists,
+            'path'          => $path,
+            'can_create'    => ! $exists && Helpers::is_dev() && self::is_creatable_log( $key, $path ),
+            'folder_exists' => is_dir( dirname( $path ) ),
+            'in_root'       => strpos( $path, wp_normalize_path( ABSPATH ) ) === 0,
         ] );
     } // End ajax_verify_settings_path()
+
+
+    /**
+     * Whether a settings field and path are allowed to have a log file created
+     *
+     * @param string $key  Field key.
+     * @param string $path Absolute path.
+     * @return bool
+     */
+    private static function is_creatable_log( $key, $path ) : bool {
+        $keys = [ 'ddtt_debug_log_path', 'ddtt_error_log_path', 'ddtt_admin_error_log_path', 'ddtt_log_files' ];
+
+        return in_array( $key, $keys, true ) && ! str_contains( $path, '..' ) && preg_match( '/(\.log|error_log)$/i', $path );
+    } // End is_creatable_log()
+
+
+    /**
+     * AJAX handler to create a missing log file and its folder.
+     */
+    public function ajax_create_settings_log() {
+        check_ajax_referer( $this->nonce, 'nonce' );
+        if ( ! current_user_can( 'manage_options' ) || ! Helpers::is_dev() ) {
+            wp_send_json_error( [ 'message' => __( 'Unauthorized', 'dev-debug-tools' ) ] );
+        }
+
+        $key  = isset( $_POST[ 'key' ] ) ? sanitize_key( wp_unslash( $_POST[ 'key' ] ) ) : '';
+        $path = isset( $_POST[ 'path' ] ) ? sanitize_text_field( wp_unslash( $_POST[ 'path' ] ) ) : '';
+        $path = $path ? Helpers::resolve_path( $path ) : '';
+
+        if ( ! $path || ! self::is_creatable_log( $key, $path ) ) {
+            wp_send_json_error( [ 'message' => __( 'Only files ending in .log or error_log can be created.', 'dev-debug-tools' ) ] );
+        }
+
+        if ( ! wp_mkdir_p( dirname( $path ) ) ) {
+            wp_send_json_error( [ 'message' => __( 'The folder could not be created. Check permissions or create it with your file manager.', 'dev-debug-tools' ) ] );
+        }
+
+        // Append mode never overwrites an existing file
+        $handle = @fopen( $path, 'a' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen, WordPress.PHP.NoSilencedErrors.Discouraged
+        if ( ! $handle ) {
+            wp_send_json_error( [ 'message' => __( 'The folder exists, but the log file could not be created in it.', 'dev-debug-tools' ) ] );
+        }
+        fclose( $handle ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+
+        wp_send_json_success( [ 'path' => $path ] );
+    } // End ajax_create_settings_log()
 
 
     /**
@@ -2358,7 +2416,9 @@ class Settings {
                 'deleted_site_options',
                 'test_mode',
                 'reset_plugin_data_now',
-                'enable_curl_timeout'
+                'enable_curl_timeout',
+                'total_activity_count',
+                'security_report',
             ];
 
             $data = [

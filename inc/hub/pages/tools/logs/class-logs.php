@@ -350,11 +350,18 @@ class Logs {
 
 
     /**
-     * Cache the total error count
+     * Cache the total error and activity counts
      */
     public function cache_total_error_count() {
-        $total_lines = $this->sections()[ 'total' ][ 'lines' ] ?? 0;
-        update_option( 'ddtt_total_error_count', $total_lines );
+        if ( self::is_logging_activity() ) {
+            require_once Bootstrap::path( 'inc/hub/pages/tools/logs/class-activity.php' );
+            Activity_Log::prune_log();
+        }
+
+        $sections = self::sections();
+        $activity = (int) ( $sections[ 'activity' ][ 'lines' ] ?? 0 );
+        update_option( 'ddtt_total_error_count', (int) ( $sections[ 'total' ][ 'lines' ] ?? 0 ) - $activity );
+        update_option( 'ddtt_total_activity_count', $activity );
     } // End cache_total_error_count()
 
 
@@ -1309,7 +1316,7 @@ class Logs {
             if ( $wp_filesystem->exists( $file_path ) ) {
                 $wp_filesystem->put_contents( $file_path, '' ); // clears file contents
             }
-            delete_option( 'ddtt_total_error_count' );
+            delete_option( $subsection === 'activity' ? 'ddtt_total_activity_count' : 'ddtt_total_error_count' );
             set_transient( 'ddtt_log_cleared', true, 30 );
             wp_safe_redirect( isset( $_SERVER['REQUEST_URI'] ) ? wp_unslash( $_SERVER['REQUEST_URI'] ) : admin_url() );
             exit;

@@ -103,12 +103,14 @@ class SecurityChecks {
      * Constructor
      */
     private function __construct() {
+        require_once Bootstrap::path( 'inc/hub/pages/tools/security-checks/class-security-report.php' );
         $this->handle_export();
         add_action( 'admin_enqueue_scripts', [ $this, 'enqueue_assets' ] );
         add_action( 'wp_ajax_ddtt_security_run_check', [ $this, 'ajax_run_check' ] );
         add_action( 'wp_ajax_nopriv_ddtt_security_run_check', '__return_false' );
         add_action( 'wp_ajax_ddtt_security_clear_results', [ $this, 'ajax_clear_results' ] );
         add_action( 'wp_ajax_nopriv_ddtt_security_clear_results', '__return_false' );
+        add_action( 'wp_ajax_ddtt_security_save_report', [ $this, 'ajax_save_report' ] );
     } // End __construct()
 
 
@@ -793,17 +795,17 @@ class SecurityChecks {
     /**
      * How the security score is calculated
      *
-     * Weights count each check by severity, credit is earned per status, caps limit the score
-     * when a check of that severity fails, and bands set the score's color.
+     * Weights count each check by severity, credit is earned per status, multipliers make
+     * a status count more heavily in the total, and bands set the score's color.
      *
      * @return array
      */
     public static function score_settings() : array {
         return [
-            'weights' => [ 'critical' => 10, 'high' => 6, 'medium' => 3, 'low' => 1 ],
-            'credit'  => [ 'pass' => 1, 'warning' => 0.5, 'fail' => 0 ],
-            'caps'    => [ 'critical' => 59, 'high' => 79 ],
-            'bands'   => [ 'good' => 90, 'fair' => 70 ],
+            'weights'     => [ 'critical' => 10, 'high' => 6, 'medium' => 3, 'low' => 1 ],
+            'credit'      => [ 'pass' => 1, 'warning' => 0.5, 'fail' => 0 ],
+            'multipliers' => [ 'fail' => 3 ],
+            'bands'       => [ 'good' => 90, 'fair' => 70 ],
         ];
     } // End score_settings()
 
@@ -822,7 +824,6 @@ class SecurityChecks {
         $earned = 0;
         $possible = 0;
         $counted = 0;
-        $cap = 100;
         $last_run = 0;
 
         foreach ( $checks as $key => $check ) {
@@ -842,16 +843,13 @@ class SecurityChecks {
                 continue;
             }
 
+            $factor = $settings[ 'multipliers' ][ $status ] ?? 1;
             $earned += $weight * $settings[ 'credit' ][ $status ];
-            $possible += $weight;
+            $possible += $weight * $factor;
             $counted++;
-
-            if ( $status === 'fail' && isset( $settings[ 'caps' ][ $severity ] ) ) {
-                $cap = min( $cap, $settings[ 'caps' ][ $severity ] );
-            }
         }
 
-        $value = $possible ? min( $cap, (int) floor( $earned / $possible * 100 ) ) : null;
+        $value = $possible ? (int) floor( $earned / $possible * 100 ) : null;
         $band = 'none';
         if ( $value !== null ) {
             $band = $value >= $settings[ 'bands' ][ 'good' ] ? 'good' : ( $value >= $settings[ 'bands' ][ 'fair' ] ? 'fair' : 'poor' );
@@ -4051,11 +4049,17 @@ class SecurityChecks {
             return;
         }
 
-        if ( ! isset( $_POST[ 'ddtt_security_action' ] ) || sanitize_key( wp_unslash( $_POST[ 'ddtt_security_action' ] ) ) !== 'export' ) {
+        $action = isset( $_POST[ 'ddtt_security_action' ] ) ? sanitize_key( wp_unslash( $_POST[ 'ddtt_security_action' ] ) ) : '';
+        if ( ! in_array( $action, [ 'export', 'report' ], true ) ) {
             return;
         }
 
         check_admin_referer( 'ddtt_security_action', 'ddtt_security_nonce' );
+
+        if ( $action === 'report' ) {
+            SecurityReport::save_from_request();
+            SecurityReport::download();
+        }
 
         $json = wp_json_encode( self::export_data(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
         if ( ! $json ) {
@@ -4113,6 +4117,9 @@ class SecurityChecks {
                 'scoreSkipped' => __( 'Checks that have not run, could not be verified, or are for review only are not counted.', 'dev-debug-tools' ),
                 'clearConfirm' => __( 'Clear all saved results?', 'dev-debug-tools' ),
                 'statuses'     => self::statuses(),
+                'saving'       => __( 'Saving...', 'dev-debug-tools' ),
+                'saved'        => __( 'Saved', 'dev-debug-tools' ),
+                'saveError'    => __( 'The report details could not be saved.', 'dev-debug-tools' ),
             ],
             'score' => self::score_settings(),
         ] );
@@ -4164,6 +4171,23 @@ class SecurityChecks {
 
         wp_send_json_success();
     } // End ajax_clear_results()
+
+
+    /**
+     * AJAX: Save the report details
+     *
+     * @return void
+     */
+    public function ajax_save_report() {
+        check_ajax_referer( 'ddtt_security_action', 'ddtt_security_nonce' );
+        if ( ! current_user_can( 'manage_options' ) || ! Helpers::is_dev() ) {
+            wp_send_json_error( 'unauthorized' );
+        }
+
+        SecurityReport::save_from_request();
+
+        wp_send_json_success();
+    } // End ajax_save_report()
 
 
     /**

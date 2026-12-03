@@ -99,11 +99,6 @@ $export_count = $score[ 'counts' ][ 'fail' ] + $score[ 'counts' ][ 'warning' ];
                         <button id="ddtt-security-run-all" type="button" class="ddtt-button full-width" <?php disabled( empty( $checks ) ); ?>><?php esc_html_e( 'Run All Checks', 'dev-debug-tools' ); ?></button>
                         <button id="ddtt-security-stop" type="button" class="ddtt-button full-width" hidden><?php esc_html_e( 'Stop', 'dev-debug-tools' ); ?></button>
                         <button id="ddtt-security-clear" type="button" class="ddtt-button full-width" <?php disabled( empty( $results ) ); ?>><?php esc_html_e( 'Clear Results', 'dev-debug-tools' ); ?></button>
-                        <form method="post">
-                            <?php wp_nonce_field( 'ddtt_security_action', 'ddtt_security_nonce' ); ?>
-                            <input type="hidden" name="ddtt_security_action" value="export">
-                            <button id="ddtt-security-export" type="submit" class="ddtt-button full-width" title="<?php esc_attr_e( 'Downloads failed checks and warnings from the last saved results as a JSON file.', 'dev-debug-tools' ); ?>" <?php disabled( $export_count === 0 ); ?>><?php esc_html_e( 'Export Issues (JSON)', 'dev-debug-tools' ); ?></button>
-                        </form>
                         <p id="ddtt-security-progress" class="description" aria-live="polite"></p>
                     </div>
                     <p class="description">
@@ -159,5 +154,37 @@ $export_count = $score[ 'counts' ][ 'fail' ] + $score[ 'counts' ][ 'warning' ];
                 <?php endif; ?>
             </div>
         </div>
+
+        <?php if ( $can_run ) : ?>
+            <?php $report = SecurityReport::get(); ?>
+            <div class="ddtt-settings-sidebar ddtt-security-reports">
+                <div class="ddtt-settings-sidebar-content">
+                    <h3><?php esc_html_e( 'Reports', 'dev-debug-tools' ); ?></h3>
+
+                    <form method="post" id="ddtt-security-report-form">
+                        <?php wp_nonce_field( 'ddtt_security_action', 'ddtt_security_nonce' ); ?>
+
+                        <button id="ddtt-security-export" type="submit" name="ddtt_security_action" value="export" class="ddtt-button full-width" title="<?php esc_attr_e( 'Downloads failed checks and warnings from the last saved results as a JSON file.', 'dev-debug-tools' ); ?>" <?php disabled( $export_count === 0 ); ?>><?php esc_html_e( 'Export Issues (JSON)', 'dev-debug-tools' ); ?></button>
+
+                        <p><strong><?php esc_html_e( 'Confirmed Measures', 'dev-debug-tools' ); ?></strong></p>
+                        <?php foreach ( SecurityReport::confirmations() as $key => $label ) : ?>
+                            <label class="ddtt-security-confirm"><input type="checkbox" name="confirmed[]" value="<?php echo esc_attr( $key ); ?>" <?php checked( in_array( $key, $report[ 'confirmed' ], true ) ); ?>> <?php echo esc_html( $label ); ?></label>
+                        <?php endforeach; ?>
+
+                        <p><label for="ddtt-security-notes"><strong><?php esc_html_e( 'Additional Information', 'dev-debug-tools' ); ?></strong></label></p>
+                        <textarea id="ddtt-security-notes" name="notes" rows="6"><?php echo esc_textarea( $report[ 'notes' ] ); ?></textarea>
+
+                        <label class="ddtt-security-confirm"><input type="checkbox" name="reviewed" value="1" <?php checked( SecurityReport::all_reviewed() ); ?>> <?php esc_html_e( 'Review Items Verified', 'dev-debug-tools' ); ?></label>
+
+                        <label class="ddtt-security-confirm"><input type="checkbox" name="include_open" value="1" <?php checked( $report[ 'include_open' ] ); ?>> <?php esc_html_e( 'Include Open Items in PDF', 'dev-debug-tools' ); ?></label>
+
+                        <div class="ddtt-security-report-buttons">
+                            <button id="ddtt-security-save-report" type="button" class="ddtt-button full-width"><?php esc_html_e( 'Save Report Details', 'dev-debug-tools' ); ?></button>
+                            <button type="submit" name="ddtt_security_action" value="report" class="ddtt-button full-width"><?php esc_html_e( 'Download PDF Report', 'dev-debug-tools' ); ?></button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        <?php endif; ?>
     </section>
 </div>

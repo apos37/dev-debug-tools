@@ -4,7 +4,7 @@ Tags: debug, developer, testing, logs, config
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 3.1.0
+Stable tag: 3.1.0.1
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.txt
 
@@ -136,6 +136,16 @@ https://youtu.be/36aebqdzHQw
 10. Admin bar centering tool
 
 == Changelog ==
+= 3.1.0.1 =
+* Fix: The debug log snippet and Dashboard debug switch ignoring a custom Debug Log Path setting
+* Fix: Absolute log paths outside the WordPress root not being found by the Logs tool and the path verification in Settings
+* Update: Added an option to create a missing log file and its folder when verifying a log path in Settings
+* Tweak: Changed the security score to remove the 79% and 59% limits and count failed checks three times as heavily, so the score reflects how many checks fail
+* Update: Added an Add Activity Log Count admin bar setting, separate from the error count, sharing the same counter
+* Fix: Activity log entries being included in the error count
+* Update: Added a Max Days to Keep Activity setting (default 30) that deletes older activity log entries
+* Update: Added a Reports section to Security Checks with confirmed measures, additional information and a PDF report, and moved Export Issues (JSON) into it
+
 = 3.1.0 =
 * Update: Added a read-only SQL query box to Database Tables (developers only): SELECT, SHOW, DESCRIBE, EXPLAIN, and WITH queries run inside a read-only transaction that is rolled back, with a 500-row display limit and a 10-second timeout
 * Tweak: Updated Database Tables to show NULL values as "NULL" instead of a blank cell
@@ -230,17 +240,5 @@ https://youtu.be/36aebqdzHQw
 * Fix: The deprecated-function backtrace log entry printed "Array" instead of the "Backtrace" label
 * Fix: The Defines and Globals tools no longer throw a PHP error when the submitted data is not an array
 * Fix: The DB Tables tool no longer runs a record count on a stored table that no longer exists
-
-= 3.0.5 =
-* Update: Added an LLMs.txt tab to the SEO tool for viewing llms.txt and llms-full.txt, with format, link, generator plugin, and robots.txt AI crawler diagnostics
-* Update: Added a new SEO tool with Robots.txt and Sitemap tabs, including Output and Code views, a child sitemap selector, search, pagination, and download buttons
-* Update: Added diagnostics to the SEO tool for robots.txt (physical vs. virtual, blocked resources, blocked site while public, missing or unreachable Sitemap lines, invalid directives, cache headers, subdirectory installs)
-* Update: Added diagnostics to the SEO tool for sitemaps (HTTP status, content type, XML validity, 50,000 URL and 50 MB limits, host and protocol mismatches, duplicates, missing lastmod, unreachable or empty child sitemaps, multiple sitemap generators)
-* Update: Added an optional URL sampling setting to check listed sitemap URLs for errors, redirects, and noindex
-* Update: Added an SEO settings tab with robots.txt and sitemap path fields, additional sitemaps, cache duration, and URL sample size
-* Tweak: Added a URL path field type with HTTP verification to settings
-* Tweak: Moved File Editor default syntax colors to a shared constant so other tools can reuse them
-* Tweak: The "Check for Update" link on the Plugins page is now disabled by default and only enabled once required scripts load successfully, preventing conflicts with other plugins/themes from breaking the link or causing unintended page behavior
-* Tweak: Moved the full version history to changelog.txt to stay within the WordPress.org readme limit; the in-plugin Changelog page reads it first
 
 [See the full changelog](https://plugins.svn.wordpress.org/dev-debug-tools/trunk/changelog.txt)

@@ -19,6 +19,9 @@ class WpConfig {
         // Maintenance link
         $maintenance_link = admin_url( 'maint/repair.php' );
 
+        // Custom debug log path, if set and different from the default wp-content/debug.log
+        $debug_log_path = Helpers::get_custom_debug_log_path();
+
         // Add the snippets
         $snippets = [
             'debug_mode' => [
@@ -42,7 +45,7 @@ class WpConfig {
                     [
                         'prefix'   => 'define',
                         'variable' => 'WP_DEBUG_LOG',
-                        'value'    => TRUE
+                        'value'    => $debug_log_path !== '' ? addcslashes( $debug_log_path, "'\\" ) : TRUE
                     ]
                 ],
                 'desc'  => __( 'A companion to <code>WP_DEBUG</code> that causes all errors to also be saved to your <code>debug.log</code> file.', 'dev-debug-tools' )

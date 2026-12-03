@@ -1,4 +1,14 @@
 == Changelog ==
+= 3.1.0.1 =
+* Fix: The debug log snippet and Dashboard debug switch ignoring a custom Debug Log Path setting
+* Fix: Absolute log paths outside the WordPress root not being found by the Logs tool and the path verification in Settings
+* Update: Added an option to create a missing log file and its folder when verifying a log path in Settings
+* Tweak: Changed the security score to remove the 79% and 59% limits and count failed checks three times as heavily, so the score reflects how many checks fail
+* Update: Added an Add Activity Log Count admin bar setting, separate from the error count, sharing the same counter
+* Fix: Activity log entries being included in the error count
+* Update: Added a Max Days to Keep Activity setting (default 30) that deletes older activity log entries
+* Update: Added a Reports section to Security Checks with confirmed measures, additional information and a PDF report, and moved Export Issues (JSON) into it
+
 = 3.1.0 =
 * Update: Added a read-only SQL query box to Database Tables (developers only): SELECT, SHOW, DESCRIBE, EXPLAIN, and WITH queries run inside a read-only transaction that is rolled back, with a 500-row display limit and a 10-second timeout
 * Tweak: Updated Database Tables to show NULL values as "NULL" instead of a blank cell

@@ -30,7 +30,6 @@ jQuery( document ).ready( function( $ ) {
         let earned = 0;
         let possible = 0;
         let counted = 0;
-        let cap = 100;
 
         $( '.ddtt-security-row' ).each( function() {
             const status = $( this ).attr( 'data-status' );
@@ -42,19 +41,15 @@ jQuery( document ).ready( function( $ ) {
             }
 
             earned += weight * scoring.credit[ status ];
-            possible += weight;
+            possible += weight * ( scoring.multipliers[ status ] || 1 );
             counted++;
-
-            if ( status === 'fail' && severity in scoring.caps ) {
-                cap = Math.min( cap, scoring.caps[ severity ] );
-            }
         } );
 
         if ( ! possible ) {
             return null;
         }
 
-        const value = Math.min( cap, Math.floor( earned / possible * 100 ) );
+        const value = Math.floor( earned / possible * 100 );
         const band = value >= scoring.bands.good ? 'good' : ( value >= scoring.bands.fair ? 'fair' : 'poor' );
 
         return { value: value, band: band, counted: counted };
@@ -273,5 +268,34 @@ jQuery( document ).ready( function( $ ) {
             runAll();
         }
     }
+
+
+    /**
+     * Save the report details
+     */
+    $( '#ddtt-security-save-report' ).on( 'click', function() {
+        const button = $( this );
+        const label = button.text();
+
+        button.prop( 'disabled', true ).html( '<span class="ddtt-spinner" aria-hidden="true"></span> ' ).append( document.createTextNode( ddtt_security_checks.i18n.saving ) );
+
+        $.post( ajaxurl, $( '#ddtt-security-report-form' ).serialize() + '&action=ddtt_security_save_report' )
+        .done( function( response ) {
+            button.text( response.success ? ddtt_security_checks.i18n.saved : label );
+            if ( ! response.success ) {
+                alert( ddtt_security_checks.i18n.saveError );
+            }
+        } )
+        .fail( function() {
+            button.text( label );
+            alert( ddtt_security_checks.i18n.saveError );
+        } )
+        .always( function() {
+            button.prop( 'disabled', false );
+            setTimeout( function() {
+                button.text( label );
+            }, 2000 );
+        } );
+    } );
 
 } );

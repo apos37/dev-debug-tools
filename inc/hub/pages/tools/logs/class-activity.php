@@ -393,13 +393,73 @@ class Activity_Log {
             return false;
         }
 
-        if ( ! $this->filesystem->put_contents( $log_file_path, $existing_log . $log_entry, FS_CHMOD_FILE ) ) {
+        if ( ! $this->filesystem->put_contents( $log_file_path, self::prune_content( $existing_log ) . $log_entry, FS_CHMOD_FILE ) ) {
             apply_filters( 'ddtt_log_error', 'write_to_log', new \Exception( 'Could not write to activity log.' ), [ 'log_file_path' => $log_file_path ] );
             return false;
         }
     
         return true;
     } // End write_to_log()
+
+
+    /**
+     * Delete expired entries from the log file
+     *
+     * @return void
+     */
+    public static function prune_log() : void {
+        $file = self::log_location()[ 'dir' ] . 'activity.log';
+        if ( ! is_file( $file ) || ! wp_is_writable( $file ) ) {
+            return;
+        }
+
+        $content = file_get_contents( $file ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+        if ( $content === false ) {
+            return;
+        }
+
+        $pruned = self::prune_content( $content );
+        if ( $pruned !== $content ) {
+            file_put_contents( $file, $pruned, LOCK_EX ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+        }
+    } // End prune_log()
+
+
+    /**
+     * Remove entries older than the Max Days to Keep Activity setting
+     *
+     * @param string $content Log contents.
+     * @return string
+     */
+    public static function prune_content( $content ) : string {
+        $days = (int) get_option( 'ddtt_activity_max_days', 30 );
+        if ( $days <= 0 || $content === '' ) {
+            return $content;
+        }
+
+        $cutoff  = time() - ( $days * DAY_IN_SECONDS );
+        $pattern = '/^\[(\d{2}-[A-Za-z]{3}-\d{4} \d{2}:\d{2}:\d{2} [^\]]+)\]/';
+
+        // Entries are written in order, so nothing has expired if the first one has not
+        if ( preg_match( $pattern, $content, $first ) && strtotime( $first[ 1 ] ) >= $cutoff ) {
+            return $content;
+        }
+
+        $kept = '';
+        $keep = true;
+
+        foreach ( preg_split( '/(?<=\n)/', $content, -1, PREG_SPLIT_NO_EMPTY ) as $line ) {
+            if ( preg_match( $pattern, $line, $match ) ) {
+                $keep = strtotime( $match[ 1 ] ) >= $cutoff;
+            }
+
+            if ( $keep ) {
+                $kept .= $line;
+            }
+        }
+
+        return $kept;
+    } // End prune_content()
 
 
     /**

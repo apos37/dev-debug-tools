@@ -191,7 +191,7 @@ class DebugToggle {
 
 
     /**
-     * Whether a snippet counts as on. A WP_DEBUG_LOG set to a custom path counts as on and is left alone.
+     * Whether a snippet counts as on. Without a custom Debug Log Path setting, any WP_DEBUG_LOG path counts as on and is left alone.
      *
      * @param string $key     Snippet key.
      * @param array  $snippet Snippet data.
@@ -199,12 +199,23 @@ class DebugToggle {
      * @return bool
      */
     private static function is_snippet_on( $key, $snippet, $lines ) : bool {
-        if ( $key === 'debug_log' && preg_grep( '/^\s*define\s*\(\s*[\'"]WP_DEBUG_LOG[\'"]\s*,\s*[\'"]/i', $lines ) ) {
+        if ( $key === 'debug_log' && Helpers::get_custom_debug_log_path() === '' && preg_grep( '/^\s*define\s*\(\s*[\'"]WP_DEBUG_LOG[\'"]\s*,\s*[\'"]/i', $lines ) ) {
             return true;
         }
 
         return self::matches_snippet( $snippet, $lines );
     } // End is_snippet_on()
+
+
+    /**
+     * Whether WP_DEBUG_LOG is set to plain true
+     *
+     * @param array $lines File lines.
+     * @return bool
+     */
+    private static function has_default_debug_log( $lines ) : bool {
+        return (bool) preg_grep( '/^\s*define\s*\(\s*[\'"]WP_DEBUG_LOG[\'"]\s*,\s*true\s*\)/i', $lines );
+    } // End has_default_debug_log()
 
 
     /**
@@ -398,7 +409,7 @@ class DebugToggle {
 
             if ( isset( $saved[ 'updated' ][ $key ] ) && is_array( $saved[ 'updated' ][ $key ] ) ) {
                 $changes[ 'update' ][] = [ 'key' => $key, 'code' => implode( '<br>', $saved[ 'updated' ][ $key ] ) ];
-            } elseif ( isset( $saved[ 'added' ][ $key ] ) || self::matches_snippet( $snippets[ $key ], $lines ) ) {
+            } elseif ( isset( $saved[ 'added' ][ $key ] ) || self::matches_snippet( $snippets[ $key ], $lines ) || ( $key === 'debug_log' && self::has_default_debug_log( $lines ) ) ) {
                 $changes[ 'remove' ][] = $key;
             }
         }

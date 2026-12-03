@@ -126,7 +126,7 @@ class AdminBar {
         }
 
         // Add Logs Link
-        if ( get_option( 'ddtt_admin_bar_logs', true ) && $is_dev ) {
+        if ( ( get_option( 'ddtt_admin_bar_logs', true ) || get_option( 'ddtt_admin_bar_activity', false ) ) && $is_dev ) {
             $this->render_log_count_indicator( $wp_admin_bar );
         }
 
@@ -205,16 +205,32 @@ class AdminBar {
      * @param WP_Admin_Bar $wp_admin_bar The WP_Admin_Bar instance, passed by reference.
      */
     private function render_log_count_indicator( $wp_admin_bar ) {
-        $total_lines = absint( get_option( 'ddtt_total_error_count', 0 ) );
-        $icon_url = Helpers::icon();
-        $indicator_class = $total_lines > 0 ? ' ddtt-log-count-indicator' : '';
+        $show_errors   = get_option( 'ddtt_admin_bar_logs', true );
+        $show_activity = get_option( 'ddtt_admin_bar_activity', false );
+        $errors        = $show_errors ? absint( get_option( 'ddtt_total_error_count', 0 ) ) : 0;
+        $activity      = $show_activity ? absint( get_option( 'ddtt_total_activity_count', 0 ) ) : 0;
+        $total         = $errors + $activity;
+        $titles        = [];
+
+        if ( $show_errors ) {
+            /* translators: %d: number of entries */
+            $titles[] = sprintf( __( 'Error Entries: %d', 'dev-debug-tools' ), $errors );
+        }
+        if ( $show_activity ) {
+            /* translators: %d: number of entries */
+            $titles[] = sprintf( __( 'Activity Entries: %d', 'dev-debug-tools' ), $activity );
+        }
+
+        $title = implode( ' | ', $titles );
+        $label = $show_errors ? __( 'View Debug Logs', 'dev-debug-tools' ) : __( 'View Activity Log', 'dev-debug-tools' );
+
         $wp_admin_bar->add_node( [
             'id'    => 'ddtt-logs',
-            'title' => '<span class="ab-icon" style="background-image:url(' . esc_attr( $icon_url ) . ') !important; background-size:contain; background-repeat:no-repeat; width: 16px; height: 16px; margin-top: 8px;"></span> <span class="ddtt-log-count' . $indicator_class . '" title="' . esc_attr__( 'Total Log Entries', 'dev-debug-tools' ) . '" style="padding 0 5px !important;">' . $total_lines . '</span>',
-            'href'  => Bootstrap::tool_url( 'logs' ),
+            'title' => '<span class="ab-icon" style="background-image:url(' . esc_attr( Helpers::icon() ) . ') !important; background-size:contain; background-repeat:no-repeat; width: 16px; height: 16px; margin-top: 8px;"></span> <span class="ddtt-log-count' . ( $total > 0 ? ' ddtt-log-count-indicator' : '' ) . '" title="' . esc_attr( $title ) . '" style="padding 0 5px !important;">' . esc_html( $total ) . '</span>',
+            'href'  => Bootstrap::tool_url( $show_errors ? 'logs' : 'logs&s=activity' ),
             'meta'  => [
-                'menu_title' => __( 'View Debug Logs', 'dev-debug-tools' ),
-                'title'      => __( 'View Debug Logs', 'dev-debug-tools' ),
+                'menu_title' => $label,
+                'title'      => $title,
             ],
         ] );
     } // End render_log_count_indicator()
