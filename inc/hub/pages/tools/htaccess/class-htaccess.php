@@ -9,6 +9,13 @@ if ( ! defined( 'ABSPATH' ) ) exit;
 
 class Htaccess {
 
+    /**
+     * The character that starts a comment line. Child classes for other file types override it.
+     *
+     * @var string
+     */
+    const COMMENT_PREFIX = '#';
+
 
     /**
      * Our snippets
@@ -64,6 +71,15 @@ class Htaccess {
                     'RedirectMatch 403 \.(htaccess|htpasswd|errordocs|logs)$',
                 ],
                 'desc' => __( 'Restricts access to sensitive files and directories within your WordPress installation. Denies access to the server error log file, critical WordPress configuration file, PHP configuration file, and any file starting with <code>.ht</code> or <code>.htaccess</code>. Any request for these files will result in a 403 Forbidden error. By denying access to critical files and directories, you enhance the security of your WordPress installation. Unauthorized users won\'t be able to view sensitive information or manipulate essential configuration files.', 'dev-debug-tools' )
+            ],
+            'protect_user_ini' => [
+                'label' => __( 'Block Access to .user.ini Files', 'dev-debug-tools' ),
+                'lines' => [
+                    '<FilesMatch "^\.user\.ini(-.*)?$">',
+                    'Require all denied',
+                    '</FilesMatch>',
+                ],
+                'desc' => __( 'Blocks web requests for <code>.user.ini</code> and for the backup and temporary copies the .USER.INI tool makes, such as <code>.user.ini-2026-12-02-08-00-00</code>. Apache\'s default rules only protect files that start with <code>.ht</code>, so these files can otherwise be downloaded. They show your PHP settings and the files that run on every request. PHP still reads the file normally.', 'dev-debug-tools' )
             ],
             'debuglog_private' => [
                 'label' => __( 'Prevent Debug.log from Being Public', 'dev-debug-tools' ),
@@ -453,7 +469,7 @@ class Htaccess {
 
         $normalize_lines = function( $lines ) {
             $lines = array_map( 'trim', $lines );
-            $lines = array_filter( $lines, fn( $line ) => $line !== '' && strpos( $line, '#' ) !== 0 );
+            $lines = array_filter( $lines, fn( $line ) => $line !== '' && strpos( $line, static::COMMENT_PREFIX ) !== 0 );
             $lines = array_values( $lines );
 
             $lines = array_map( function( $line ) {
@@ -475,7 +491,7 @@ class Htaccess {
             if ( $block_to_compare === $lines_cleaned ) {
                 $detected = true;
                 $current_code = self::remove_repeated_lines(
-                    array_filter( $block_normalized, fn( $line ) => trim( $line ) !== '' && strpos( ltrim( $line ), '#' ) !== 0 )
+                    array_filter( $block_normalized, fn( $line ) => trim( $line ) !== '' && strpos( ltrim( $line ), static::COMMENT_PREFIX ) !== 0 )
                 );
                 break;
             }
@@ -717,10 +733,10 @@ class Htaccess {
                     $k = $i - 1;
                     while ( $k >= 0 ) {
                         $line = ltrim( $lines[ $k ] );
-                        if ( $line === '' || stripos( $line, '# END' ) === 0 ) {
+                        if ( $line === '' || stripos( $line, static::COMMENT_PREFIX . ' END' ) === 0 ) {
                             break;
                         }
-                        if ( strpos( $line, '#' ) === 0 ) {
+                        if ( strpos( $line, static::COMMENT_PREFIX ) === 0 ) {
                             $to_remove[ $k ] = true;
                             $k--;
                             continue;
@@ -750,7 +766,7 @@ class Htaccess {
             } elseif ( isset( $snippet[ 'label' ] ) ) {
                 $label = wp_strip_all_tags( $snippet[ 'label' ] );
             }
-            $comment = '# ' . $label;
+            $comment = static::COMMENT_PREFIX . ' ' . $label;
 
             $total = count( $lines );
             for ( $i = 0; $i < $total; $i++ ) {
@@ -761,7 +777,7 @@ class Htaccess {
                     while (
                         $block_end < $total &&
                         trim( $lines[ $block_end ] ) !== '' &&
-                        strpos( ltrim( $lines[ $block_end ] ), '#' ) !== 0
+                        strpos( ltrim( $lines[ $block_end ] ), static::COMMENT_PREFIX ) !== 0
                     ) {
                         $block_end++;
                     }
@@ -798,7 +814,7 @@ class Htaccess {
         foreach ( $add as $snippet ) {
             if ( isset( $all_snippets[ $snippet[ 'key' ] ] ) ) {
                 $label = wp_strip_all_tags( $all_snippets[ $snippet[ 'key' ] ][ 'label' ] );
-                $add_lines[] = '# ' . $label;
+                $add_lines[] = static::COMMENT_PREFIX . ' ' . $label;
             }
             // Support both 'lines' (array) and 'code' (string)
             if ( isset( $snippet[ 'lines' ] ) && is_array( $snippet[ 'lines' ] ) ) {

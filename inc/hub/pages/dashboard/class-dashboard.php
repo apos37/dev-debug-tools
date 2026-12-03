@@ -123,180 +123,13 @@ class Dashboard {
             wp_die( 'Unauthorized access.' );
         }
 
-        $report_lines = [];
-
-        $report_lines[] = "DEVELOPER DEBUG TOOLS SYSTEM STATUS REPORT\n";
-
-        $current_user = wp_get_current_user();
-        $report_lines[] = "Requesting User Roles: " . implode( ', ', (array) $current_user->roles );
-
-        // Versions
-        $report_lines[] = "\nPlugin Version: " . Bootstrap::version();
-        $report_lines[] = "WordPress Version: " . get_bloginfo( 'version' );
-        $report_lines[] = "PHP Version: " . phpversion();
-        global $wpdb;
-        $report_lines[] = "MySQL Version: " . $wpdb->db_version();
-
-        $jquery_version = '';
-        if ( isset( $GLOBALS[ 'wp_scripts' ] ) && $GLOBALS[ 'wp_scripts' ] instanceof \WP_Scripts ) {
-            $jquery_version = $GLOBALS[ 'wp_scripts' ]->registered[ 'jquery' ]->ver ?? false;
-            if ( $jquery_version ) {
-                $jquery_version = sanitize_text_field( wp_unslash( $jquery_version ) );
-            }
-        }
-        $report_lines[] = "jQuery Version: " . $jquery_version;
-
-        $report_lines[] = "\nIs Test Mode Active: " . ( Bootstrap::is_test_mode() ? 'Yes' : 'No' );
-        $report_lines[] = "WP_DEBUG: " . ( defined( 'WP_DEBUG' ) && WP_DEBUG ? 'Yes' : 'No' );
-        $report_lines[] = "WP_DEBUG_LOG: " . ( defined( 'WP_DEBUG_LOG' ) && WP_DEBUG_LOG ? 'Yes' : 'No' );
-        $report_lines[] = "WP_DEBUG_DISPLAY: " . ( defined( 'WP_DEBUG_DISPLAY' ) && WP_DEBUG_DISPLAY ? 'Yes' : 'No' );
-        $report_lines[] = "SCRIPT_DEBUG: " . ( defined( 'SCRIPT_DEBUG' ) && SCRIPT_DEBUG ? 'Yes' : 'No' );
-        $report_lines[] = "DISABLE_WP_CRON: " . ( defined( 'DISABLE_WP_CRON' ) && DISABLE_WP_CRON ? 'Yes' : 'No' );
-
-        $report_lines[] = "\nWP_MEMORY_LIMIT: " . ( defined( 'WP_MEMORY_LIMIT' ) ? WP_MEMORY_LIMIT : 'Not defined' );
-        $report_lines[] = "WP_MAX_MEMORY_LIMIT: " . ( defined( 'WP_MAX_MEMORY_LIMIT' ) ? WP_MAX_MEMORY_LIMIT : 'Not defined' );
-        $report_lines[] = "max_execution_time: " . ini_get( 'max_execution_time' );
-        $report_lines[] = "memory_limit: " . ini_get( 'memory_limit' );
-        $report_lines[] = "upload_max_filesize: " . ini_get( 'upload_max_filesize' );
-        $report_lines[] = "post_max_size: " . ini_get( 'post_max_size' );
-
-        // Site Info
-        $report_lines[] = "\nSite Domain: " . get_site_url();
-        $report_lines[] = "Site Language: " . get_bloginfo( 'language' );
-        $report_lines[] = "WordPress Timezone: " . get_option( 'timezone_string' );
-        $report_lines[] = "Developer Timezone: " . get_option( 'ddtt_dev_timezone' );
-
-        $report_lines[] = "Multisite: " . ( is_multisite() ? 'Yes' : 'No' );
-
-        $rest_enabled = function_exists( 'rest_url' ) && rest_get_server();
-        $report_lines[] = "Is REST Enabled: " . ( $rest_enabled ? 'Yes' : 'No' );
-
-        $heartbeat_disabled = ! wp_script_is( 'heartbeat', 'registered' );
-        $report_lines[] = "Is Heartbeat Disabled: " . ( $heartbeat_disabled ? 'Yes' : 'No' );
-
-        $home_url = home_url();
-        $site_url = site_url();
-        $report_lines[] = "Home / Site URL Mismatch: " . ( $home_url !== $site_url ? 'Yes' : 'No' );
-
-        $report_lines[] = "Permalink Structure: " . get_option( 'permalink_structure' );
-
-        // Cache
-        $object_cache = wp_using_ext_object_cache();
-        $report_lines[] = "\nObject Cache In Use: " . ( $object_cache ? 'Yes' : 'No' );
-
-        $persistent_cache = 'No';
-        if ( class_exists( 'Redis' ) || class_exists( 'Memcached' ) ) {
-            $persistent_cache = 'Yes';
-        }
-        $report_lines[] = "Persistent Cache Detected: " . $persistent_cache;
-
-        $wp_config_path = ABSPATH . 'wp-config.php';
-        $report_lines[] = "\nwp-config.php Writable: " . ( is_writable( $wp_config_path ) ? 'Yes' : 'No' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_is_writable -- Read-only permission check for the status report; no file is written.
-        
-        // Theme info
-        $theme = wp_get_theme();
-        $report_lines[] = "\nActive Theme: " . $theme->get( 'Name' ) . " " . $theme->get( 'Version' );
-        $report_lines[] = "Is Child Theme? " . ( $theme->parent() ? 'Yes' : 'No' );
-
-        // Plugins info
-        $all_plugins = get_plugins();
-        $active_plugins = get_option( 'active_plugins', [] );
-        $must_use_plugins = get_mu_plugins();
-        $inactive_plugins = array_diff( array_keys( $all_plugins ), $active_plugins );
-
-        $report_lines[] = "\nActive Plugins Count: " . count( $active_plugins );
-        $report_lines[] = "Must Use Plugins Count: " . count( $must_use_plugins );
-        $report_lines[] = "Inactive Plugins Count: " . count( $inactive_plugins );
-
-        $report_lines[] = "\n======= ACTIVE PLUGINS: =======";
-
-        $active_plugins_data = [];
-        foreach ( $active_plugins as $plugin_file ) {
-            if ( isset( $all_plugins[ $plugin_file ] ) ) {
-                $p = $all_plugins[ $plugin_file ];
-                $active_plugins_data[ $plugin_file ] = [
-                    'name' => $p[ 'Name' ],
-                    'author' => $p[ 'Author' ],
-                    'version' => $p[ 'Version' ],
-                    'file' => $plugin_file,
-                ];
-            }
-        }
-
-        uasort(
-            $active_plugins_data,
-            function ( $a, $b ) {
-                return strcasecmp( $a[ 'name' ], $b[ 'name' ] );
-            }
-        );
-
-        foreach ( $active_plugins_data as $plugin ) {
-            $report_lines[] = sprintf(
-                "%s by %s, v %s, %s",
-                $plugin[ 'name' ],
-                $plugin[ 'author' ],
-                $plugin[ 'version' ],
-                $plugin[ 'file' ]
-            );
-        }
-
-        // Plugin settings
-        $ignore_settings = [ 'ddtt_pass', 'ddtt_plugins' ];
-
-        $report_lines[] = "\n======= PLUGIN SETTINGS: =======";
-
-        $options = wp_load_alloptions();
-        $ddtt_options = [];
-        foreach ( $options as $key => $value ) {
-            if ( str_starts_with( $key, 'ddtt_' ) && ! in_array( $key, $ignore_settings ) ) {
-                $ddtt_options[ $key ] = maybe_unserialize( $value );
-            }
-        }
-
-        ksort( $ddtt_options );
-
-        foreach ( $ddtt_options as $key => $value ) {
-            if ( is_array( $value ) || is_object( $value ) ) {
-                $report_lines[] = $key . " =>\n" . print_r( $value, true ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_print_r -- Returned as a string for the diagnostic report, not output.
-            } else {
-                $report_lines[] = $key . " => " . $value;
-            }
-            $report_lines[] = "";
-        }
-
-        $report_lines[] = "\n======= LAST ERRORS DETECTED: =======";
-
-        // Plugin-scoped stored errors
-        $ddtt_last_error = get_option( 'ddtt_last_error' );
-        if ( $ddtt_last_error ) {
-            $report_lines[] = "\nLast Plugin Error:";
-            $report_lines[] = print_r( maybe_unserialize( $ddtt_last_error ), true ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_print_r -- Returned as a string for the diagnostic report, not output.
-        } else {
-            $report_lines[] = "Last Plugin Error: None";
-        }
-
-        $report_lines[] = "";
-
-        // Last PHP error
-        $last_php_error = error_get_last();
-        if ( $last_php_error ) {
-            $report_lines[] = "Last PHP Error:";
-            $report_lines[] = sprintf(
-                "Type: %s\nMessage: %s\nFile: %s\nLine: %s",
-                $last_php_error[ 'type' ],
-                $last_php_error[ 'message' ],
-                $last_php_error[ 'file' ],
-                $last_php_error[ 'line' ]
-            );
-        } else {
-            $report_lines[] = "Last PHP Error: None";
-        }
+        require_once Bootstrap::path( 'inc/hub/pages/dashboard/class-status-report.php' );
 
         $filename = 'ddtt-system-status-report-' . gmdate( 'Y-m-d-H-i-s' ) . '.txt';
 
         header( 'Content-Type: text/plain' );
         header( 'Content-Disposition: attachment; filename="' . $filename . '"' );
-        echo implode( "\n", $report_lines ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Plain text download (Content-Type: text/plain), not rendered as HTML.
+        echo StatusReport::generate(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Plain text download (Content-Type: text/plain), not rendered as HTML.
 
         exit;
     } // End download_status_report()
@@ -638,7 +471,10 @@ class Dashboard {
 
         wp_localize_script( 'ddtt-page-dashboard', 'ddtt_dashboard', [
             'nonce' => wp_create_nonce( $this->nonce_action ),
+            'toggle_nonce' => wp_create_nonce( DebugToggle::NONCE_ACTION ),
             'i18n' => [
+                'saving'      => __( 'Saving', 'dev-debug-tools' ),
+                'toggle_fail' => __( 'Could not change debug mode.', 'dev-debug-tools' ),
                 'checking'    => __( 'Checking', 'dev-debug-tools' ),
                 'good'        => __( 'Good', 'dev-debug-tools' ),
                 'issue_found' => __( 'Issue found', 'dev-debug-tools' ),

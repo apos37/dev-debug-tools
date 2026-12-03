@@ -59,6 +59,11 @@ class AdminMenu {
                 'description' => __( "View and edit your <code>.htaccess</code> file.", 'dev-debug-tools' ),
                 'include_menu' => true,
             ],
+            'userini' => [
+                'name'        => __( "USER.INI", 'dev-debug-tools' ),
+                'description' => __( "View and edit your <code>.user.ini</code> file.", 'dev-debug-tools' ),
+                'include_menu' => true,
+            ],
             'seo' => [
                 'name'         => __( "SEO", 'dev-debug-tools' ),
                 'description'  => __( "View your <code>robots.txt</code> and sitemaps with diagnostics.", 'dev-debug-tools' ),
@@ -127,6 +132,21 @@ class AdminMenu {
             'shortcodes' => [
                 'name'        => __( "Shortcodes", 'dev-debug-tools' ),
                 'description' => __( "View all registered shortcodes and find what pages they are used on.", 'dev-debug-tools' ),
+                'include_menu' => true,
+            ],
+            'plugin-data' => [
+                'name'         => __( "Plugin Data", 'dev-debug-tools' ),
+                'description'  => __( "Information about any plugin or must-use plugin.", 'dev-debug-tools' ),
+                'include_menu' => true,
+            ],
+            'theme-data' => [
+                'name'         => __( "Theme Data", 'dev-debug-tools' ),
+                'description'  => __( "Information about your active theme or any installed theme.", 'dev-debug-tools' ),
+                'include_menu' => true,
+            ],
+            'file-search' => [
+                'name'         => __( "File Search", 'dev-debug-tools' ),
+                'description'  => __( "Search the text inside your site's files.", 'dev-debug-tools' ),
                 'include_menu' => true,
             ],
             'cron-jobs' => [
@@ -288,34 +308,20 @@ class AdminMenu {
                 $favorited_tools = filter_var_array( get_option( 'ddtt_favorite_tools', [] ), FILTER_SANITIZE_SPECIAL_CHARS );
                 if ( ! empty( $favorited_tools ) && is_array( $favorited_tools ) ) {
 
-                    $saved_tools = filter_var_array( get_option( 'ddtt_tools', [] ), FILTER_SANITIZE_SPECIAL_CHARS );
-                    $enabled_saved_tools = [];
-                    if ( is_array( $saved_tools ) ) {
-                        foreach ( $saved_tools as $tool_info ) {
-                            if ( $tool_info[ 'enabled' ] ) {
-                                $enabled_saved_tools[] = $tool_info[ 'slug' ];
-                            }
-                        }
+                    // admin_menu runs before admin_init, so the tools may not be discovered yet
+                    if ( empty( self::$tools ) ) {
+                        $this->discover_tools();
                     }
-
-                    $all_tools = array_keys( $this->tools() );
 
                     $favorited_in_order = [];
-                    foreach ( $enabled_saved_tools as $tool_slug ) {
-                        if ( in_array( $tool_slug, $favorited_tools, true ) && in_array( $tool_slug, $all_tools, true ) ) {
-                            $favorited_in_order[] = $tool_slug;
-                        }
-                    }
-
-                    // Check if there are any favorited tools not already in $favorited_in_order
-                    foreach ( $all_tools as $tool_slug ) {
-                        if ( in_array( $tool_slug, $favorited_tools, true ) && ! in_array( $tool_slug, $favorited_in_order, true ) ) {
+                    foreach ( self::$tools as $tool_slug => $tool_data ) {
+                        if ( ! empty( $tool_data[ 'enabled' ] ) && in_array( $tool_slug, $favorited_tools, true ) ) {
                             $favorited_in_order[] = $tool_slug;
                         }
                     }
 
                     foreach ( $favorited_in_order as $fav_slug ) {
-                        $label = $this->tools()[ $fav_slug ][ 'name' ];
+                        $label = self::$tools[ $fav_slug ][ 'name' ];
                         $url = Bootstrap::tool_url( $fav_slug );
 
                         add_submenu_page(
@@ -435,6 +441,10 @@ class AdminMenu {
                         <p><a class="ddtt-button" href="' . esc_url( Bootstrap::page_url( 'tools' ) ) . '">' . esc_html__( 'Return to Tools Dashboard', 'dev-debug-tools' ) . '</a></p>';
                     } else {
                         $page_file = $tool[ 'page' ];
+                        if ( Helpers::is_dev() ) {
+                            ToolUsage::record( $tool[ 'slug' ] );
+                            ToolUsage::render_suggestions( $tool[ 'slug' ] );
+                        }
                     }
                 } else {
                     $tool_slug = self::current_tool_slug();
@@ -539,18 +549,57 @@ class AdminMenu {
             ];
         }
 
-        if ( empty( $tools_enabled ) ) {
-            uasort( $discovered_tools, function( $a, $b ) {
-                return strcasecmp( $a[ 'name' ], $b[ 'name' ] );
-            } );
-        } else {
-            uasort( $discovered_tools, function( $a, $b ) {
-                return $a[ 'order' ] <=> $b[ 'order' ];
-            } );
+        // Saved order first. Tools that were never placed go to the bottom, or in alphabetical order if the saved order is alphabetical.
+        asort( $order_map );
+        $names    = wp_list_pluck( $discovered_tools, 'name' );
+        $sequence = self::arrange_slugs( array_keys( $order_map ), $names );
+
+        $sorted_tools = [];
+        foreach ( $sequence as $position => $slug ) {
+            $discovered_tools[ $slug ][ 'order' ] = $position;
+            $sorted_tools[ $slug ] = $discovered_tools[ $slug ];
         }
 
-        self::$tools = $discovered_tools;
+        self::$tools = $sorted_tools;
     } // End discover_tools()
+
+
+    /**
+     * Put tool slugs in their final order.
+     *
+     * Tools in $known keep that order. Tools not in $known are new: they go at the bottom in alphabetical order,
+     * unless the known tools are already alphabetical, in which case everything is alphabetical.
+     *
+     * @param array $known Slugs in the saved order.
+     * @param array $names All tool names indexed by slug.
+     * @return array Slugs.
+     */
+    public static function arrange_slugs( array $known, array $names ) : array {
+        $known = array_values( array_unique( array_filter( $known, function( $slug ) use ( $names ) {
+            return isset( $names[ $slug ] );
+        } ) ) );
+
+        $new = array_values( array_diff( array_keys( $names ), $known ) );
+        $by_name = function( $a, $b ) use ( $names ) {
+            return strcasecmp( $names[ $a ], $names[ $b ] );
+        };
+        usort( $new, $by_name );
+
+        $is_alphabetical = true;
+        for ( $i = 1; $i < count( $known ); $i++ ) {
+            if ( strcasecmp( $names[ $known[ $i - 1 ] ], $names[ $known[ $i ] ] ) > 0 ) {
+                $is_alphabetical = false;
+                break;
+            }
+        }
+
+        $sequence = array_merge( $known, $new );
+        if ( $is_alphabetical ) {
+            usort( $sequence, $by_name );
+        }
+
+        return $sequence;
+    } // End arrange_slugs()
 
 
     /**
@@ -613,6 +662,16 @@ class AdminMenu {
                 FileEditor::instance( $path );
             }
         }
+
+        // The .user.ini file can exist in more than one place, so only the file being viewed gets an editor
+        if ( class_exists( __NAMESPACE__ . '\UserIni' ) ) {
+            UserIni::maybe_create_file();
+
+            $userini_path = UserIni::active_path();
+            if ( file_exists( $userini_path ) ) {
+                FileEditor::instance( $userini_path );
+            }
+        }
     } // End instantiate_file_editor_assets()
 
 
@@ -665,8 +724,10 @@ class AdminMenu {
                 }
             }
             $sections[ 'Tools' ] = $enabled_tools; 
+            $favorites = array_map( 'sanitize_key', (array) get_option( 'ddtt_favorite_tools', [] ) );
         } 
 
+        echo '<span id="ddtt-nav-spinner" class="ddtt-loading-spinner" role="status" hidden><span class="screen-reader-text">' . esc_html__( 'Loading', 'dev-debug-tools' ) . '</span></span>';
         echo '<select id="ddtt-nav-dropdown">';
 
             echo '<option value="">' . esc_html__( 'Navigate to...', 'dev-debug-tools' ) . '</option>';
@@ -684,7 +745,8 @@ class AdminMenu {
 
                 foreach ( $items as $slug => $data ) {
                     $url = esc_url( $base . ( $slug ? '&tool=' . $slug : '' ) );
-                    echo '<option value="' . esc_url( $url ) . '">' . esc_html( $data[ 'name' ] ) . '</option>';
+                    $heart = in_array( $slug, $favorites ?? [], true ) ? "\u{00A0}\u{00A0}♥" : '';
+                    echo '<option value="' . esc_url( $url ) . '">' . esc_html( $data[ 'name' ] . $heart ) . '</option>';
                 }
 
                 echo '</optgroup>';
@@ -914,6 +976,7 @@ class AdminMenu {
                 'open_nav_new_tab'        => get_option( 'ddtt_open_nav_new_tab', false ),
                 'nonce_save_mode'         => wp_create_nonce( 'ddtt_save_mode' ),
                 'nonce_dismiss_whats_new' => wp_create_nonce( 'ddtt_dismiss_whats_new' ),
+                'nonce_tool_usage'        => wp_create_nonce( ToolUsage::NONCE_ACTION ),
             ] );
         }
 
@@ -984,7 +1047,7 @@ class AdminMenu {
                 }
             }     
             
-            if ( $tool[ 'slug' ] === 'wpconfig' || $tool[ 'slug' ] === 'htaccess' ) {
+            if ( in_array( $tool[ 'slug' ], [ 'wpconfig', 'htaccess', 'userini' ], true ) ) {
                 wp_enqueue_style(
                     'ddtt-file-editor',
                     Bootstrap::url( 'inc/helpers/file-editor/styles.css' ),

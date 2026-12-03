@@ -1,4 +1,37 @@
 == Changelog ==
+= 3.1.0 =
+* Update: Added a read-only SQL query box to Database Tables (developers only): SELECT, SHOW, DESCRIBE, EXPLAIN, and WITH queries run inside a read-only transaction that is rolled back, with a 500-row display limit and a 10-second timeout
+* Tweak: Updated Database Tables to show NULL values as "NULL" instead of a blank cell
+* Update: Added pagination above the Database Tables records table
+* Update: Added a horizontal scrollbar above the Database Tables records table and the query results
+* Update: Added a Request Timeout setting to Security Checks (default 5 seconds, maximum 30)
+* Tweak: Changed the Testing tool to save the last test code as an option and run it from a temporary file that is deleted right after, instead of leaving a PHP file in the uploads folder
+* Tweak: Changed the activity log to be saved in a folder above the web root when PHP can write there, and moved any existing log; otherwise it stays in the uploads folder with an .htaccess that blocks PHP and .log files, and the Logs tool shows a notice on nginx servers
+* Update: Added a USER.INI tool to view and edit .user.ini files, with snippets, backups, a syntax checker, a button to create the file, and a setting to manage more than one .user.ini file
+* Update: Added a Block Access to .user.ini Files snippet to the HTACCESS tool
+* Tweak: Changed the WP_DEBUG indicator on the Dashboard into a switch that adds or removes the debug lines in wp-config.php, with a backup each time, a setting to choose which options it manages, and an optional auto-off timer
+* Update: Added Reset Order to Alphabetical, Export Order & Favorites and Import Order & Favorites links to the Tools page, so the same order and favorites can be copied between sites
+* Fix: New tools being placed near the top of the Navigate menu after the tools were sorted; they now go to the bottom of both the Navigate menu and the Tools page, or in alphabetical order if the tools are already alphabetical
+* Fix: Favorited tools in the admin menu not following the order set on the Tools page
+* Update: Added a Recommended Plugins link to the Need Help section on the Dashboard and to the Resources page (use Reset Resources to Defaults to see it on the Resources page if you have saved your own)
+* Update: Added tool usage tracking, saved on this site only, that suggests adding a tool to your favorites on that tool's own page after it is opened 5 times, and stops suggesting it if you choose No thanks or remove it from your favorites, with a Track Tool Usage setting to turn it off
+* Tweak: Updated the System Status Report to include the server software (Apache or nginx), setting labels instead of keys, webhook URLs masked, the Security Checks score with errors and warnings from the last run, the tool order, favorites and usage counts, and copies of wp-config.php and .htaccess with private values and IP addresses masked
+* Tweak: Updated the System Status Report to group settings by settings tab with the same labels, list multiple values as bullets, group tool settings by tool, use larger section banners, and add PHP, database, WordPress, cron, update, folder, must-use, drop-in and inactive plugin details; server account names in paths are masked
+* Tweak: Updated the System Status Report to list every setting with its default, show the requesting user's admin and developer status, add the last 20 lines of the debug log and a Testing Code section, mask email addresses, and add the ddtt_status_report_sections, ddtt_status_report and ddtt_status_report_debug_log_lines filters for developers who want to customize the report or give it to an AI agent
+* Update: Added the Plugin Data tool: pick any plugin or must-use plugin to see its icon and banner, source, author, license with a link, contributors linked to WordPress.org, requirements, update and auto-update state, dependencies, extra header details such as custom URIs, latest changelog entry, file footprint, what it adds (hooks, shortcodes, REST routes, AJAX actions, cron events, widgets, blocks and admin menu items), WordPress.org statistics (active installs, downloads, last updated, rating), Security Checks findings that mention it, and a button to download its files from this site as a zip
+* Update: Added a Code Scan to Plugin Data and Theme Data that reads the PHP files, with a progress bar, to list the options (including WordPress core options), meta keys, post types, taxonomies and database tables its code writes, with dynamic names counted per function
+* Update: Added the Theme Data tool: the same details for your active theme (selected for you) or any installed theme
+* Update: Added the File Search tool: search the text inside every file of the site for a word, phrase or pattern, with RegEx, case sensitive and whole word options, file name matching, a file types filter, an option to include the folder above the WordPress root when the server allows it, a progress bar, and a View file button that opens the whole file with every match highlighted. It remembers your last search settings and keeps the results for 12 hours so you can come back to them
+* Update: Added a Backups to Keep setting (default 3) that deletes the oldest backups after each save in the WP-Config, HTACCESS and USER.INI tools
+* Update: Added a .user.ini Files Exposed check to Security Checks
+* Update: Added a ddtt_security_ignore filter to Security Checks that lets you keep a check on while ignoring specific findings, using an array of check keys with wildcard patterns, and shows how many findings were ignored
+* Tweak: Changed the Risky Upload Types Allowed check to pass when SVG uploads are allowed and Safe SVG is active (more sanitizing plugins can be added with the ddtt_security_svg_sanitizers filter)
+* Tweak: Changed the Powerful Capabilities Outside Administrators check to accept unfiltered_html on the Yoast SEO Manager and SEO Editor roles while Yoast SEO is active
+* Tweak: Changed the PHP Files in Unexpected Places check to ignore the dated wp-config.php and .htaccess backups saved by the WP Config and HTACCESS tools
+* Fix: Canceling a snippet preview in the HTACCESS and WP-CONFIG tools leaving the temporary preview file behind
+* Fix: Adding a custom snippet in the HTACCESS tool checking wp-config.php instead of .htaccess to see if the snippet was already in the file
+* Fix: The HTACCESS and WP-CONFIG tools accepting any file name when deleting or previewing a backup; only the tool's own backup files are accepted now
+
 = 3.0.7 =
 * Tweak: Changed Dev Debug Tools tab on Add Plugins page to "For Developers"
 * Tweak: Added SlimPress to recommended plugins

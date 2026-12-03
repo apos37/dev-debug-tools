@@ -26,11 +26,19 @@ class SecurityChecks {
 
 
     /**
-     * Seconds to wait for each request to this site
+     * Default seconds to wait for each request
      *
      * @var int
      */
-    const TIMEOUT = 10;
+    const DEFAULT_TIMEOUT = 5;
+
+
+    /**
+     * Longest timeout allowed in Settings
+     *
+     * @var int
+     */
+    const MAX_TIMEOUT = 30;
 
 
     /**
@@ -63,6 +71,14 @@ class SecurityChecks {
      * @var array
      */
     private static array $responses = [];
+
+
+    /**
+     * Findings hidden by the ddtt_security_ignore filter during the current check, by check key
+     *
+     * @var array
+     */
+    private static array $hidden = [];
 
 
     /**
@@ -420,7 +436,7 @@ class SecurityChecks {
                 'category' => 'software',
                 'severity' => 'high',
                 'risk'     => __( 'The uploads folder should only hold media and documents. PHP files there are a common sign of a backdoor left after a break-in.', 'dev-debug-tools' ),
-                'fix'      => __( 'Open each file to confirm where it came from, and delete anything unexpected. Then block PHP in uploads. Apache: add <code>&lt;Files *.php&gt; Require all denied &lt;/Files&gt;</code> to <code>wp-content/uploads/.htaccess</code>. Nginx: <code>location ~* /uploads/.*\.php$ { deny all; }</code>.', 'dev-debug-tools' ),
+                'fix'      => __( 'Open each file to confirm where it came from, and delete anything unexpected. Then block PHP in uploads. Apache: add <code>&lt;Files *.php&gt; Require all denied &lt;/Files&gt;</code> to <code>wp-content/uploads/.htaccess</code>. Nginx: <code>location ~* /uploads/.*\.php$ { deny all; }</code>. On nginx, also block the Developer Debug Tools logs: <code>location ~* /uploads/dev-debug-tools/.*\.log$ { deny all; }</code>.', 'dev-debug-tools' ),
                 'callback' => [ self::class, 'check_php_in_uploads' ],
             ],
             'rest_write_public' => [
@@ -446,6 +462,14 @@ class SecurityChecks {
                 'risk'     => __( 'Dependency lists reveal every library and version the site uses, so an attacker can match them to known vulnerabilities. Editor deployment files such as sftp.json often contain server logins in plain text.', 'dev-debug-tools' ),
                 'fix'      => __( 'Delete the listed files from the server, or keep them outside the web root. If an editor deployment file was exposed, change the server password it contains.', 'dev-debug-tools' ),
                 'callback' => [ self::class, 'check_exposed_dev_files' ],
+            ],
+            'exposed_user_ini' => [
+                'label'    => __( '.user.ini Files Exposed', 'dev-debug-tools' ),
+                'category' => 'exposure',
+                'severity' => 'medium',
+                'risk'     => __( 'A downloadable .user.ini shows your PHP settings and the paths of files that run on every request, such as a firewall\'s auto_prepend_file. Backups made when the file is edited are exposed the same way.', 'dev-debug-tools' ),
+                'fix'      => __( 'Apache: add the Block Access to .user.ini Files snippet in the HTACCESS tool. Nginx: <code>location ~ /\.user\.ini { deny all; }</code>. Then delete any backup copies you no longer need.', 'dev-debug-tools' ),
+                'callback' => [ self::class, 'check_exposed_user_ini' ],
             ],
             'exposed_installers' => [
                 'label'    => __( 'Migration Installer Files Exposed', 'dev-debug-tools' ),
@@ -500,7 +524,7 @@ class SecurityChecks {
                 'category' => 'configuration',
                 'severity' => 'medium',
                 'risk'     => __( 'Files such as SVG, HTML and JavaScript can carry scripts that run when someone opens them, which lets any user who can upload attack administrators.', 'dev-debug-tools' ),
-                'fix'      => __( 'Remove these types from the <code>upload_mimes</code> filter or the plugin that adds them. If you need SVG, use a plugin that sanitizes each file on upload.', 'dev-debug-tools' ),
+                'fix'      => __( 'Remove these types from the <code>upload_mimes</code> filter or the plugin that adds them. If you need SVG, use a plugin that sanitizes each file on upload, such as Safe SVG.', 'dev-debug-tools' ),
                 'callback' => [ self::class, 'check_upload_types' ],
             ],
             'force_ssl_admin' => [
@@ -556,12 +580,7 @@ class SecurityChecks {
                 'category' => 'software',
                 'severity' => 'high',
                 'risk'     => __( 'The main WordPress folder, the top of wp-content, the languages folder and the upgrade folder hold very few PHP files. Extra ones are a common hiding place for backdoors.', 'dev-debug-tools' ),
-                'fix'      => sprintf(
-                    /* translators: 1: WP Config tool URL, 2: HTACCESS tool URL */
-                    __( 'Open each file to confirm where it came from, and delete anything unexpected. To clear old Developer Debug Tools backups, open the <a href="%1$s">WP Config</a> or <a href="%2$s">HTACCESS</a> tool and click the button next to Backups (Clear all extra backups besides the most recent).', 'dev-debug-tools' ),
-                    esc_url( Bootstrap::tool_url( 'wpconfig' ) ),
-                    esc_url( Bootstrap::tool_url( 'htaccess' ) )
-                ),
+                'fix'      => __( 'Open each file to confirm where it came from, and delete anything unexpected. Dated wp-config.php and .htaccess backups saved by the WP Config and HTACCESS tools are not reported here.', 'dev-debug-tools' ),
                 'callback' => [ self::class, 'check_php_unexpected' ],
             ],
             'abandoned_software' => [
@@ -655,6 +674,17 @@ class SecurityChecks {
 
 
     /**
+     * Seconds to wait for each request, from Settings > Security Checks
+     *
+     * @return int
+     */
+    public static function timeout() : int {
+        $seconds = (int) get_option( 'ddtt_security_checks_timeout', self::DEFAULT_TIMEOUT );
+        return $seconds < 1 ? self::DEFAULT_TIMEOUT : min( $seconds, self::MAX_TIMEOUT );
+    } // End timeout()
+
+
+    /**
      * Checks turned on in Settings > Security Checks
      *
      * @return array
@@ -691,6 +721,8 @@ class SecurityChecks {
             return self::result( 'unknown', __( 'This check does not exist.', 'dev-debug-tools' ) );
         }
 
+        self::$hidden[ $key ] = 0;
+
         try {
             $result = call_user_func( $checks[ $key ][ 'callback' ] );
         } catch ( \Throwable $e ) {
@@ -703,6 +735,21 @@ class SecurityChecks {
         $severity = isset( $result[ 'severity' ] ) && isset( self::severities()[ $result[ 'severity' ] ] ) ? $result[ 'severity' ] : $checks[ $key ][ 'severity' ];
 
         $message = isset( $result[ 'message' ] ) ? (string) $result[ 'message' ] : '';
+        $items = isset( $result[ 'items' ] ) && is_array( $result[ 'items' ] ) ? $result[ 'items' ] : [];
+        $had_items = ! empty( $items );
+        $items = self::ignored( $key, $items );
+        $hidden = (int) self::$hidden[ $key ];
+
+        if ( $hidden && empty( $items ) && in_array( $status, [ 'fail', 'warning', 'info' ], true ) && $had_items ) {
+            $status = 'pass';
+            $message = '';
+        }
+
+        if ( $hidden ) {
+            /* translators: %d: number of findings */
+            $message = trim( $message . ' ' . sprintf( _n( '%d finding was ignored by the ddtt_security_ignore filter.', '%d findings were ignored by the ddtt_security_ignore filter.', $hidden, 'dev-debug-tools' ), $hidden ) );
+        }
+
         if ( $scheduled && $checks[ $key ][ 'category' ] === 'code' ) {
             $message .= ' ' . __( 'This result is from a scheduled run, which does not load the admin area. Some plugins only add their actions and routes there, so run this check manually for the full list.', 'dev-debug-tools' );
         }
@@ -711,7 +758,7 @@ class SecurityChecks {
             'status'    => $status,
             'severity'  => $severity,
             'message'   => trim( $message ),
-            'items'     => isset( $result[ 'items' ] ) && is_array( $result[ 'items' ] ) ? self::cap_items( array_map( 'strval', $result[ 'items' ] ) ) : [],
+            'items'     => self::cap_items( array_map( 'strval', $items ) ),
             'time'      => time(),
             'scheduled' => $scheduled,
         ];
@@ -862,6 +909,70 @@ class SecurityChecks {
 
 
     /**
+     * Patterns the site owner or a developer chose to ignore for a check
+     *
+     * @param string $key Check key.
+     * @return array
+     */
+    private static function ignore_rules( string $key ) : array {
+        static $rules = null;
+
+        if ( $rules === null ) {
+            /**
+             * Filter findings to ignore, so a check can stay on while allowing specific results.
+             *
+             * Return an array keyed by check key. Each value is a list of patterns matched, ignoring
+             * case, against the whole text of a finding. Use an asterisk as a wildcard. Example:
+             * [ 'rest_write_public' => [ '*my-plugin/v1/contact*' ], 'role_capabilities' => [ 'Role SEO *' ] ]
+             */
+            $rules = (array) apply_filters( 'ddtt_security_ignore', [] );
+        }
+
+        return array_values( array_filter( array_map( 'strval', (array) ( $rules[ $key ] ?? [] ) ), function( $pattern ) {
+            return $pattern !== '';
+        } ) );
+    } // End ignore_rules()
+
+
+    /**
+     * Remove findings that match the ignore patterns for a check
+     *
+     * @param string $key   Check key.
+     * @param array  $items Findings.
+     * @return array
+     */
+    private static function ignored( string $key, array $items ) : array {
+        $rules = self::ignore_rules( $key );
+        if ( empty( $rules ) || empty( $items ) ) {
+            return $items;
+        }
+
+        $regexes = array_map( function( $pattern ) {
+            return '/^' . str_replace( '\\*', '.*', preg_quote( $pattern, '/' ) ) . '$/is';
+        }, $rules );
+
+        $kept = [];
+        foreach ( $items as $item ) {
+            $matched = false;
+            foreach ( $regexes as $regex ) {
+                if ( preg_match( $regex, (string) $item ) ) {
+                    $matched = true;
+                    break;
+                }
+            }
+
+            if ( ! $matched ) {
+                $kept[] = $item;
+            }
+        }
+
+        self::$hidden[ $key ] = ( self::$hidden[ $key ] ?? 0 ) + count( $items ) - count( $kept );
+
+        return $kept;
+    } // End ignored()
+
+
+    /**
      * Request a URL on this site without cookies
      *
      * @param string $url
@@ -871,7 +982,7 @@ class SecurityChecks {
     private static function request( string $url, array $args = [] ) : array {
         $args = array_merge( [
             'method'              => 'GET',
-            'timeout'             => self::TIMEOUT,
+            'timeout'             => self::timeout(),
             'redirection'         => 0,
             'sslverify'           => false,
             'limit_response_size' => 8192,
@@ -2439,7 +2550,7 @@ class SecurityChecks {
             ],
         ], 'https://api.wordpress.org/' . $type . 's/info/1.2/' );
 
-        $response = wp_safe_remote_get( $url, [ 'timeout' => self::TIMEOUT ] );
+        $response = wp_safe_remote_get( $url, [ 'timeout' => self::timeout() ] );
         if ( is_wp_error( $response ) ) {
             return null;
         }
@@ -2468,7 +2579,7 @@ class SecurityChecks {
      */
     private static function plugin_checksums( string $slug, string $version ) : ?array {
         $url = 'https://downloads.wordpress.org/plugin-checksums/' . rawurlencode( $slug ) . '/' . rawurlencode( $version ) . '.json';
-        $response = wp_safe_remote_get( $url, [ 'timeout' => self::TIMEOUT ] );
+        $response = wp_safe_remote_get( $url, [ 'timeout' => self::timeout() ] );
 
         if ( is_wp_error( $response ) ) {
             return null;
@@ -2542,7 +2653,7 @@ class SecurityChecks {
                 ],
             ] );
 
-            $stream = @stream_socket_client( 'ssl://' . $host . ':' . $port, $errno, $errstr, self::TIMEOUT, STREAM_CLIENT_CONNECT, $context ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+            $stream = @stream_socket_client( 'ssl://' . $host . ':' . $port, $errno, $errstr, self::timeout(), STREAM_CLIENT_CONNECT, $context ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
             if ( ! $stream ) {
                 return null;
             }
@@ -2667,6 +2778,35 @@ class SecurityChecks {
 
         return self::probe_result( $targets, __( 'Development files can be downloaded by anyone:', 'dev-debug-tools' ), __( 'No dependency lists, build files or editor deployment files were found at common file names.', 'dev-debug-tools' ) );
     } // End check_exposed_dev_files()
+
+
+    /**
+     * Check: .user.ini files and their backups
+     *
+     * @return array
+     */
+    public static function check_exposed_user_ini() : array {
+        require_once Bootstrap::path( 'inc/hub/pages/tools/userini/class-userini.php' );
+
+        $signature = '/\A(?![\s\S]*<(?:!doctype|html|head|body)\b)[\s\S]*^\s*(?:;|[A-Za-z_][A-Za-z0-9_.\-]*(?:\[\])?\s*=)/mi';
+
+        $targets = [];
+        foreach ( UserIni::paths()[ 'valid' ] as $path ) {
+            $files = array_merge( [ $path ], glob( $path . '-*' ) ?: [] );
+            foreach ( $files as $file ) {
+                $url = is_file( $file ) ? self::path_to_url( $file ) : '';
+                if ( $url !== '' && count( $targets ) < 20 ) {
+                    $targets[ $url ] = $signature;
+                }
+            }
+        }
+
+        if ( empty( $targets ) ) {
+            return self::result( 'pass', __( 'No .user.ini file was found in your WordPress folder.', 'dev-debug-tools' ) );
+        }
+
+        return self::probe_result( $targets, __( '.user.ini files can be downloaded by anyone:', 'dev-debug-tools' ), __( 'The .user.ini files in your WordPress folder cannot be downloaded.', 'dev-debug-tools' ) );
+    } // End check_exposed_user_ini()
 
 
     /**
@@ -2946,6 +3086,12 @@ class SecurityChecks {
         $fails = [];
         $warnings = [];
 
+        /**
+         * Filter the plugin folders that sanitize SVG files on upload.
+         */
+        $sanitizers = array_map( 'strtolower', (array) apply_filters( 'ddtt_security_svg_sanitizers', [ 'safe-svg' ] ) );
+        $active_sanitizers = array_values( array_intersect( $sanitizers, self::active_plugin_folders() ) );
+
         foreach ( get_allowed_mime_types( new \WP_User( 0 ) ) as $extensions => $mime ) {
             foreach ( explode( '|', strtolower( $extensions ) ) as $extension ) {
                 $item = '.' . $extension . ' (' . $mime . ')';
@@ -2957,8 +3103,16 @@ class SecurityChecks {
             }
         }
 
+        $fails = self::ignored( 'upload_types', $fails );
+        $warnings = self::ignored( 'upload_types', $warnings );
+
         if ( ! empty( $fails ) ) {
             return self::result( 'fail', __( 'Users without the unfiltered_html capability can upload files that run code or scripts:', 'dev-debug-tools' ), array_merge( $fails, $warnings ) );
+        }
+
+        if ( ! empty( $warnings ) && ! empty( $active_sanitizers ) ) {
+            /* translators: %s: plugin folder names */
+            return self::result( 'pass', sprintf( __( 'SVG uploads are allowed and a plugin that sanitizes each file on upload is active: %s. The plugin\'s own settings were not reviewed.', 'dev-debug-tools' ), implode( ', ', $active_sanitizers ) ) );
         }
 
         if ( ! empty( $warnings ) ) {
@@ -3164,6 +3318,11 @@ class SecurityChecks {
         $review = [ 'create_users', 'edit_users', 'delete_users', 'list_users', 'unfiltered_html', 'import', 'export', 'switch_themes', 'edit_theme_options' ];
         $default_allowed = [ 'editor' => [ 'unfiltered_html' ] ];
 
+        if ( defined( 'WPSEO_VERSION' ) ) {
+            $default_allowed[ 'wpseo_manager' ] = [ 'unfiltered_html' ];
+            $default_allowed[ 'wpseo_editor' ] = [ 'unfiltered_html' ];
+        }
+
         $roles = wp_roles()->roles;
         $fails = [];
         $warnings = [];
@@ -3231,6 +3390,9 @@ class SecurityChecks {
             /* translators: 1: number of administrators, 2: limit */
             $warnings[] = sprintf( __( '%1$d administrator accounts (more than %2$d)', 'dev-debug-tools' ), $admin_count, $max_admins );
         }
+
+        $fails = self::ignored( 'role_capabilities', $fails );
+        $warnings = self::ignored( 'role_capabilities', $warnings );
 
         if ( ! empty( $fails ) ) {
             return self::result( 'fail', __( 'Accounts other than administrators can take over the site:', 'dev-debug-tools' ), array_merge( $fails, $warnings ) );
@@ -3382,7 +3544,6 @@ class SecurityChecks {
             'wp-config.php' => '/^wp-config-\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}\.php$/',
             '.htaccess'     => '/^\.htaccess-\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}$/',
         ];
-        $backups = array_fill_keys( array_keys( $backup_patterns ), [] );
         $found = [];
         $stopped = false;
 
@@ -3394,9 +3555,8 @@ class SecurityChecks {
 
                 $name = basename( $path );
                 if ( $place === 'root' ) {
-                    foreach ( $backup_patterns as $file => $pattern ) {
+                    foreach ( $backup_patterns as $pattern ) {
                         if ( preg_match( $pattern, $name ) ) {
-                            $backups[ $file ][] = $name;
                             continue 2;
                         }
                     }
@@ -3405,16 +3565,6 @@ class SecurityChecks {
                 if ( preg_match( $php, $name ) && ! in_array( $name, (array) ( $known[ $place ] ?? [] ), true ) ) {
                     $found[] = self::relative_path( $path );
                 }
-            }
-        }
-
-        $extra_backups = [];
-        foreach ( $backups as $file => $names ) {
-            if ( count( $names ) > 1 ) {
-                rsort( $names );
-                /* translators: %s: backup file name */
-                $names[ 0 ] = sprintf( __( '%s (newest, keep)', 'dev-debug-tools' ), $names[ 0 ] );
-                $extra_backups = array_merge( $extra_backups, $names );
             }
         }
 
@@ -3432,15 +3582,10 @@ class SecurityChecks {
             }
         }
 
-        $backup_note = __( 'Developer Debug Tools saves a dated backup of wp-config.php and .htaccess in the main WordPress folder each time you save one from its WP Config or HTACCESS tool. Older backups keep old database passwords and settings, so keep only the newest. See How to fix it.', 'dev-debug-tools' );
+        $found = self::ignored( 'php_unexpected', $found );
 
         if ( ! empty( $found ) ) {
-            $message = __( 'PHP files were found where WordPress does not put them. Files in the upgrade folder can be left over from an update that is running or failed.', 'dev-debug-tools' );
-            return self::result( 'fail', empty( $extra_backups ) ? $message : $message . ' ' . $backup_note, array_merge( $found, $extra_backups ) );
-        }
-
-        if ( ! empty( $extra_backups ) ) {
-            return self::result( 'warning', __( 'No unexpected PHP files were found, but there are old backups to clean up.', 'dev-debug-tools' ) . ' ' . $backup_note, $extra_backups, 'low' );
+            return self::result( 'fail', __( 'PHP files were found where WordPress does not put them. Files in the upgrade folder can be left over from an update that is running or failed.', 'dev-debug-tools' ), $found );
         }
 
         if ( $stopped ) {
@@ -3806,6 +3951,12 @@ class SecurityChecks {
                     <h4><?php esc_html_e( 'How to fix it', 'dev-debug-tools' ); ?></h4>
                     <p><?php echo wp_kses_post( $check[ 'fix' ] ); ?></p>
                 <?php endif; ?>
+                <p class="description">
+                    <?php
+                    /* translators: 1: check key, 2: filter name */
+                    echo wp_kses_post( sprintf( __( 'Check key: %1$s. To ignore specific findings, use the %2$s filter.', 'dev-debug-tools' ), '<code>' . esc_html( $key ) . '</code>', '<code>ddtt_security_ignore</code>' ) );
+                    ?>
+                </p>
             </td>
         </tr>
         <?php

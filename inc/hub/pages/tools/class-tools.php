@@ -94,6 +94,9 @@ class Tools {
         add_action( 'wp_ajax_ddtt_save_tools', [ $this, 'ajax_save_tools' ] );
         add_action( 'wp_ajax_ddtt_favorite_tool', [ $this, 'ajax_favorite_tool' ] );
         add_action( 'wp_ajax_ddtt_toggle_tool', [ $this, 'ajax_toggle_tool' ] );
+        add_action( 'wp_ajax_ddtt_reset_tools', [ $this, 'ajax_reset_tools' ] );
+        add_action( 'wp_ajax_ddtt_export_tools', [ $this, 'ajax_export_tools' ] );
+        add_action( 'wp_ajax_ddtt_import_tools', [ $this, 'ajax_import_tools' ] );
     } // End __construct()
 
 
@@ -114,6 +117,10 @@ class Tools {
             'i18n'   => [
                 'disableTool' => __( 'Disable Tool', 'dev-debug-tools' ),
                 'enableTool'  => __( 'Enable Tool', 'dev-debug-tools' ),
+                'resetConfirm'  => __( 'Reset the tools to alphabetical order? Your favorites and which tools are enabled will not change.', 'dev-debug-tools' ),
+                'importConfirm' => __( 'Replace the tool order and favorites on this site with the ones in this file? Which tools are enabled will not change.', 'dev-debug-tools' ),
+                'importInvalid' => __( 'That file is not a tool order and favorites export from this plugin.', 'dev-debug-tools' ),
+                'failed'        => __( 'Something went wrong. Please try again.', 'dev-debug-tools' ),
             ]
         ] );
     } // End enqueue_assets()
@@ -205,6 +212,9 @@ class Tools {
             $favorites[] = $slug;
         } else {
             $favorites = array_diff( $favorites, [ $slug ] );
+            if ( class_exists( __NAMESPACE__ . '\\ToolUsage' ) ) {
+                ToolUsage::dismiss( sanitize_key( $slug ) );
+            }
         }
         $favorites = array_unique( $favorites );
         update_option( 'ddtt_favorite_tools', $favorites );
@@ -277,6 +287,95 @@ class Tools {
 
         wp_send_json_success();
     } // End ajax_toggle_tool()
+
+
+    /**
+     * Save tools in a given order, keeping each tool's enabled setting
+     *
+     * @param array $slugs Slugs in the order to save.
+     * @return void
+     */
+    private function save_order( array $slugs ) : void {
+        $tools = AdminMenu::get_ordered_tool_data();
+        $order = AdminMenu::arrange_slugs( $slugs, wp_list_pluck( $tools, 'name' ) );
+
+        $saved = [];
+        foreach ( $order as $slug ) {
+            $saved[] = [
+                'slug'    => $slug,
+                'enabled' => (bool) ( $tools[ $slug ][ 'enabled' ] ?? true ),
+            ];
+        }
+
+        update_option( 'ddtt_tools', $saved );
+    } // End save_order()
+
+
+    /**
+     * AJAX handler to put the tools back in alphabetical order
+     *
+     * @return void
+     */
+    public function ajax_reset_tools() {
+        if ( ! current_user_can( 'manage_options' ) || ! Helpers::is_dev() ) {
+            wp_send_json_error();
+        }
+        check_ajax_referer( $this->nonce, 'nonce' );
+
+        $this->save_order( [] );
+
+        wp_send_json_success();
+    } // End ajax_reset_tools()
+
+
+    /**
+     * AJAX handler to export the tool order and favorites
+     *
+     * @return void
+     */
+    public function ajax_export_tools() {
+        if ( ! current_user_can( 'manage_options' ) || ! Helpers::is_dev() ) {
+            wp_send_json_error();
+        }
+        check_ajax_referer( $this->nonce, 'nonce' );
+
+        $order     = array_keys( AdminMenu::get_ordered_tool_data() );
+        $favorites = array_values( array_intersect( $order, array_map( 'sanitize_key', (array) get_option( 'ddtt_favorite_tools', [] ) ) ) );
+
+        wp_send_json_success( [
+            'type'      => 'ddtt-tools-layout',
+            'version'   => 1,
+            'order'     => $order,
+            'favorites' => $favorites,
+        ] );
+    } // End ajax_export_tools()
+
+
+    /**
+     * AJAX handler to import the tool order and favorites. Unknown tools are ignored, and tools missing from the file are placed by the usual rules.
+     *
+     * @return void
+     */
+    public function ajax_import_tools() {
+        if ( ! current_user_can( 'manage_options' ) || ! Helpers::is_dev() ) {
+            wp_send_json_error();
+        }
+        check_ajax_referer( $this->nonce, 'nonce' );
+
+        $data = json_decode( sanitize_textarea_field( wp_unslash( $_POST[ 'data' ] ?? '' ) ), true );
+        if ( ! is_array( $data ) || ( $data[ 'type' ] ?? '' ) !== 'ddtt-tools-layout' || ! is_array( $data[ 'order' ] ?? null ) || ! is_array( $data[ 'favorites' ] ?? null ) ) {
+            wp_send_json_error( [ 'message' => 'invalid' ] );
+        }
+
+        $known     = array_keys( AdminMenu::get_ordered_tool_data() );
+        $order     = array_values( array_intersect( array_map( 'sanitize_key', $data[ 'order' ] ), $known ) );
+        $favorites = array_values( array_unique( array_intersect( array_map( 'sanitize_key', $data[ 'favorites' ] ), $known ) ) );
+
+        $this->save_order( $order );
+        update_option( 'ddtt_favorite_tools', $favorites );
+
+        wp_send_json_success();
+    } // End ajax_import_tools()
 
 
     /**

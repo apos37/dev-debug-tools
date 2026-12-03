@@ -16,6 +16,11 @@ class ResourceLinks {
      */
     public static function defaults() : array {
         $links = [
+            'recommended_plugins' => [
+                'title' => __( 'Recommended Plugins', 'dev-debug-tools' ),
+                'url'   => admin_url( 'plugin-install.php?tab=dev_debug_tools' ),
+                'desc'  => __( 'Plugins we recommend for developers, listed on the For Developers tab of the Add Plugins page.', 'dev-debug-tools' )
+            ],
             'mx_toolbox' => [
                 'title' => __( 'MX Toolbox', 'dev-debug-tools' ),
                 'url'   => 'https://mxtoolbox.com/',

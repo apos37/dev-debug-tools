@@ -247,8 +247,8 @@ class FileEditor {
      */
     private function get_class_name( $filename ) : string {
         $filename = preg_replace( '/^\.+/', '', $filename );
-        $filename = preg_replace( '/\.[^.]+$/', '', $filename );
-        $parts = preg_split( '/[-_]/', $filename );
+        $filename = preg_replace( '/\.php$/', '', $filename );
+        $parts = preg_split( '/[-_.]/', $filename );
         $parts = array_map( 'ucfirst', $parts );
         return implode( '', $parts );
     } // End get_class_name()
@@ -316,7 +316,7 @@ class FileEditor {
             return;
         }
 
-        $contents = Helpers::get_file_contents( $this->filename );
+        $contents = Helpers::get_file_contents( $this->abspath, true );
 
         if ( $contents === false || is_wp_error( $contents ) ) {
             $error_message = is_wp_error( $contents ) ? $contents->get_error_message() : __( 'Unknown error while reading file.', 'dev-debug-tools' );
@@ -369,8 +369,8 @@ class FileEditor {
             return $backups;
         }
 
-        if ( $this->filename === '.htaccess' ) {
-            $pattern = '/^\.htaccess-(\d{4})-(\d{2})-(\d{2})-(\d{2})-(\d{2})-(\d{2})$/';
+        if ( $this->is_dotfile() ) {
+            $pattern = '/^' . preg_quote( $this->filename, '/' ) . '-(\d{4})-(\d{2})-(\d{2})-(\d{2})-(\d{2})-(\d{2})$/';
         } else {
             $slug = str_replace( '.php', '', $this->filename );
             $pattern = '/^' . preg_quote( $slug, '/' ) . '-(\d{4})-(\d{2})-(\d{2})-(\d{2})-(\d{2})-(\d{2})\.php$/';
@@ -576,7 +576,7 @@ class FileEditor {
      * @return array
      */
     public function get_file_info( $raw_contents ) {
-        $file_ts = filemtime( ABSPATH . $this->filename );
+        $file_ts = filemtime( $this->abspath );
 
         // Sanitize saved option
         $saved_info = get_option( 'ddtt_' . $this->shortname . '_last_modified', [] );
@@ -791,6 +791,51 @@ class FileEditor {
 
 
     /**
+     * Highlight .ini files such as .user.ini
+     *
+     * @param string $raw_contents The raw file contents.
+     * @param array $colors The color settings.
+     * @return string
+     */
+    public function highlight_ini( $raw_contents, $colors ) {
+        $highlighted = htmlspecialchars( $raw_contents );
+
+        // Comments
+        $highlighted = preg_replace(
+            '/^([ \t]*;.*)$/m',
+            '<span class="ddtt-comment" style="color: ' . $colors[ 'comments' ] . '">$1</span>',
+            $highlighted
+        );
+
+        // Section headers
+        $highlighted = preg_replace(
+            '/^([ \t]*\[[^\]\r\n]*\])/m',
+            '<span class="ddtt-syntax" style="color: ' . $colors[ 'syntax' ] . '; font-weight: bold;">$1</span>',
+            $highlighted
+        );
+
+        // Setting names
+        $highlighted = preg_replace(
+            '/^([ \t]*)([A-Za-z0-9_.\-]+(?:\[[^\]\r\n]*\])?)([ \t]*=)/m',
+            '$1<span class="ddtt-fx-vars" style="color: ' . $colors[ 'fx_vars' ] . '">$2</span>$3',
+            $highlighted
+        );
+
+        return $highlighted;
+    } // End highlight_ini()
+
+
+    /**
+     * Check if the file is a dotfile such as .htaccess or .user.ini
+     *
+     * @return bool
+     */
+    private function is_dotfile() : bool {
+        return strpos( $this->filename, '.' ) === 0;
+    } // End is_dotfile()
+
+
+    /**
      * Render the file viewer
      *
      * @param string $raw_contents The raw file contents.
@@ -811,6 +856,8 @@ class FileEditor {
             $formatted_content = $this->highlight_php( $raw_contents, $eol, $colors, $redacting );
         } elseif ( strtolower( $ext ) === 'htaccess' || strtolower( $ext ) === 'conf' ) {
             $formatted_content = $this->highlight_htaccess( $raw_contents, $eol, $colors, $redacting );
+        } elseif ( strtolower( $ext ) === 'ini' ) {
+            $formatted_content = $this->highlight_ini( $raw_contents, $colors );
         } else {
             $formatted_content = '<pre>' . esc_html( $raw_contents ) . '</pre>';
         }
@@ -993,11 +1040,22 @@ class FileEditor {
      * @return string
      */
     private function get_temp_file_path() : string {
-        $basename = basename( $this->abspath );
-        $dir      = dirname( $this->abspath );
+        return self::temp_path( $this->abspath );
+    } // End get_temp_file_path()
 
-        if ( strtolower( $basename ) === '.htaccess' ) {
-            // Special case for .htaccess
+
+    /**
+     * Get the temp file path for any file
+     *
+     * @param string $abspath Absolute path of the file.
+     * @return string
+     */
+    public static function temp_path( string $abspath ) : string {
+        $basename = basename( $abspath );
+        $dir      = dirname( $abspath );
+
+        if ( strpos( $basename, '.' ) === 0 ) {
+            // Dotfiles such as .htaccess and .user.ini keep their full name
             return $dir . '/' . $basename . '-ddtt-temp';
         }
 
@@ -1008,7 +1066,7 @@ class FileEditor {
         }
 
         return $temp_file;
-    } // End get_temp_file_path()
+    } // End temp_path()
 
 
     /**
@@ -1017,11 +1075,22 @@ class FileEditor {
      * @return string
      */
     private function get_backup_file_path() : string {
-        $basename = basename( $this->abspath );
-        $dir      = dirname( $this->abspath );
+        return self::backup_path( $this->abspath );
+    } // End get_backup_file_path()
+
+
+    /**
+     * Get a new backup file path for any file
+     *
+     * @param string $abspath Absolute path of the file.
+     * @return string
+     */
+    public static function backup_path( string $abspath ) : string {
+        $basename  = basename( $abspath );
+        $dir       = dirname( $abspath );
         $timestamp = gmdate( 'Y-m-d-H-i-s' );
 
-        if ( strtolower( $basename ) === '.htaccess' ) {
+        if ( strpos( $basename, '.' ) === 0 ) {
             return $dir . '/' . $basename . '-' . $timestamp;
         }
 
@@ -1032,7 +1101,163 @@ class FileEditor {
         }
 
         return $backup_file;
-    } // End get_backup_file_path()
+    } // End backup_path()
+
+
+    /**
+     * Get the backup file names for any file, newest first
+     *
+     * @param string $abspath Absolute path of the file.
+     * @return array
+     */
+    public static function backup_names( string $abspath ) : array {
+        $basename = basename( $abspath );
+        $dir      = dirname( $abspath );
+        $files    = is_dir( $dir ) ? scandir( $dir ) : [];
+        if ( ! $files ) {
+            return [];
+        }
+
+        if ( strpos( $basename, '.' ) === 0 ) {
+            $pattern = '/^' . preg_quote( $basename, '/' ) . '-\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}$/';
+        } else {
+            $parts   = pathinfo( $basename );
+            $pattern = '/^' . preg_quote( $parts[ 'filename' ], '/' ) . '-\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}' . ( ! empty( $parts[ 'extension' ] ) ? preg_quote( '.' . $parts[ 'extension' ], '/' ) : '' ) . '$/';
+        }
+
+        $names = array_values( preg_grep( $pattern, $files ) );
+        rsort( $names );
+
+        return $names;
+    } // End backup_names()
+
+
+    /**
+     * Delete the oldest backups of a file beyond the "keep the last N backups" setting. 0 keeps all.
+     *
+     * @param string $abspath Absolute path of the file.
+     * @return int Number of backups deleted.
+     */
+    public static function prune_backups( string $abspath ) : int {
+        $keep = absint( get_option( 'ddtt_backups_keep', 3 ) );
+        if ( $keep < 1 ) {
+            return 0;
+        }
+
+        $deleted = 0;
+        foreach ( array_slice( self::backup_names( $abspath ), $keep ) as $name ) {
+            wp_delete_file( dirname( $abspath ) . '/' . $name );
+            $deleted++;
+        }
+
+        return $deleted;
+    } // End prune_backups()
+
+
+    /**
+     * Save new contents to a file without a request from the editor: validates, backs up, replaces, and prunes old backups.
+     * Warnings are logged and do not block the save. Errors block it.
+     *
+     * @param string $abspath   Absolute path of the file.
+     * @param string $content   The new contents.
+     * @param string $validator Class that provides validate_file(), such as WpConfig::class.
+     * @param string $shortname The editor short name, such as wpconfig.
+     * @return array { ok: bool, errors: string[], warnings: array, backup: string }
+     */
+    public static function write_file( string $abspath, string $content, string $validator, string $shortname ) : array {
+        $result = [ 'ok' => false, 'errors' => [], 'warnings' => [], 'backup' => '' ];
+        $log    = function( $message, $step ) use ( $abspath ) {
+            apply_filters( 'ddtt_log_error', 'FileEditor::write_file', new \Exception( $message ), [ 'step' => $step, 'filename' => basename( $abspath ) ] );
+        };
+
+        if ( ! function_exists( 'request_filesystem_credentials' ) ) {
+            require_once ABSPATH . 'wp-admin/includes/file.php';
+        }
+        global $wp_filesystem;
+        if ( ! WP_Filesystem() || ! is_object( $wp_filesystem ) ) {
+            $result[ 'errors' ][] = __( 'Could not access filesystem. Check file permissions.', 'dev-debug-tools' );
+            $log( end( $result[ 'errors' ] ), 'filesystem_init' );
+            return $result;
+        }
+
+        if ( ! $wp_filesystem->exists( $abspath ) ) {
+            /* translators: %s: filename */
+            $result[ 'errors' ][] = sprintf( __( '%s not found.', 'dev-debug-tools' ), basename( $abspath ) );
+            $log( end( $result[ 'errors' ] ), 'file_missing' );
+            return $result;
+        }
+
+        if ( ! $wp_filesystem->is_writable( $abspath ) ) {
+            /* translators: %s: filename */
+            $result[ 'errors' ][] = sprintf( __( '%s is not writable. Please check file permissions.', 'dev-debug-tools' ), basename( $abspath ) );
+            $log( end( $result[ 'errors' ] ), 'file_not_writable' );
+            return $result;
+        }
+
+        $temp_file = self::temp_path( $abspath );
+        if ( ! $wp_filesystem->put_contents( $temp_file, $content, FS_CHMOD_FILE ) ) {
+            $result[ 'errors' ][] = __( 'Could not write temp file. Check file permissions.', 'dev-debug-tools' );
+            $log( end( $result[ 'errors' ] ), 'temp_file_write' );
+            return $result;
+        }
+
+        if ( filter_var( get_option( 'ddtt_syntax_checker', true ), FILTER_VALIDATE_BOOLEAN ) ) {
+            try {
+                $validation = self::normalize_validation( $validator::validate_file( $content, $temp_file ) );
+            } catch ( \Throwable $e ) {
+                wp_delete_file( $temp_file );
+                $result[ 'errors' ][] = $e->getMessage();
+                apply_filters( 'ddtt_log_error', 'FileEditor::write_file', $e, [ 'step' => 'validation', 'filename' => basename( $abspath ) ] );
+                return $result;
+            }
+
+            foreach ( $validation[ 'errors' ] as $error ) {
+                $result[ 'errors' ][] = is_array( $error ) ? ( $error[ 'message' ] ?? '' ) . ( isset( $error[ 'line' ] ) ? ' (line ' . $error[ 'line' ] . ')' : '' ) : (string) $error;
+            }
+            $result[ 'warnings' ] = $validation[ 'warnings' ];
+
+            if ( ! empty( $result[ 'errors' ] ) ) {
+                wp_delete_file( $temp_file );
+                return $result;
+            }
+
+            if ( ! empty( $result[ 'warnings' ] ) ) {
+                apply_filters( 'ddtt_log_error', 'FileEditor::write_file', 'Saved with warnings.', [ 'step' => 'warnings_ignored', 'filename' => basename( $abspath ), 'warnings' => $result[ 'warnings' ] ] );
+            }
+        }
+
+        $backup_file = self::backup_path( $abspath );
+        if ( ! copy( $abspath, $backup_file ) ) {
+            wp_delete_file( $temp_file );
+            $result[ 'errors' ][] = __( 'Could not create backup of file. Check file permissions.', 'dev-debug-tools' );
+            $log( end( $result[ 'errors' ] ), 'backup' );
+            return $result;
+        }
+
+        if ( ! $wp_filesystem->move( $temp_file, $abspath, true ) ) {
+            wp_delete_file( $temp_file );
+            $result[ 'errors' ][] = __( 'Could not override file. Check file permissions.', 'dev-debug-tools' );
+            $log( end( $result[ 'errors' ] ), 'override' );
+            return $result;
+        }
+
+        self::prune_backups( $abspath );
+
+        if ( function_exists( 'wp_cache_flush' ) ) {
+            wp_cache_flush();
+        }
+
+        update_option( 'ddtt_' . $shortname . '_last_modified', [
+            'timestamp' => time(),
+            'user_id'   => get_current_user_id()
+        ] );
+        set_transient( 'ddtt_' . $shortname . '_file_updated', true, 30 );
+
+        $result[ 'ok' ]     = true;
+        $result[ 'backup' ] = $backup_file;
+
+        return $result;
+    } // End write_file()
 
 
     /**
@@ -1176,6 +1401,9 @@ class FileEditor {
                     : $wp_filesystem->move( $temp_file, $this->abspath, true );
 
                 if ( $replaced ) {
+
+                    // Keep only the last N backups
+                    self::prune_backups( $this->abspath );
 
                     // Flush WordPress cache
                     if ( function_exists( 'wp_cache_flush' ) ) {
@@ -1349,7 +1577,7 @@ class FileEditor {
         $filename = isset( $_POST[ 'filename' ] ) ? sanitize_text_field( wp_unslash( $_POST[ 'filename' ] ) ) : '';
         $customizations = filter_var_array( get_option( 'ddtt_' . $this->shortname . '_viewer_customizations', [] ), FILTER_SANITIZE_SPECIAL_CHARS );
 
-        $raw_contents = Helpers::get_file_contents( $filename );
+        $raw_contents = isset( $this->get_backups()[ $filename ] ) ? Helpers::get_file_contents( $this->absdir . $filename, true ) : false;
 
         if ( ! $raw_contents || is_wp_error( $raw_contents ) ) {            
             apply_filters( 'ddtt_log_error', 'ajax_load_previewer', new \Exception( 'Could not read file contents.' ), [ 'step' => 'file_read', 'filename' => $filename ] );
@@ -1357,8 +1585,8 @@ class FileEditor {
         }
 
         // Determine regex dynamically based on file
-        if ( strtolower( $this->filename ) === '.htaccess' ) {
-            $pattern = '/^\.htaccess-(\d{4})-(\d{2})-(\d{2})-(\d{2})-(\d{2})-(\d{2})$/';
+        if ( $this->is_dotfile() ) {
+            $pattern = '/^' . preg_quote( $this->filename, '/' ) . '-(\d{4})-(\d{2})-(\d{2})-(\d{2})-(\d{2})-(\d{2})$/';
             $file_with_ext = $filename; // already full name
         } else {
             $pattern = '/^' . preg_quote( $this->tool_slug, '/' ) . '-(\d{4})-(\d{2})-(\d{2})-(\d{2})-(\d{2})-(\d{2})\.php$/';
@@ -1429,7 +1657,7 @@ class FileEditor {
         }
 
         // Let's detect it if it's already on the file
-        $raw_contents = Helpers::get_file_contents( 'wp-config.php' );
+        $raw_contents = Helpers::get_file_contents( $this->abspath, true );
         $snippet_exists = $this->class_name::does_snippet_exist_in_content( $raw_contents, $snippet );
 
         // Add the custom key to the order as well
@@ -1507,7 +1735,7 @@ class FileEditor {
         $filename = isset( $_POST[ 'filename' ] ) ? sanitize_text_field( wp_unslash( $_POST[ 'filename' ] ) ) : '';
         $filepath = $this->absdir . $filename;
 
-        if ( empty( $filename ) || ! file_exists( $filepath ) ) {
+        if ( empty( $filename ) || ! isset( $this->get_backups()[ $filename ] ) || ! file_exists( $filepath ) ) {
             apply_filters( 'ddtt_log_error', 'ajax_delete_backup_file', new \Exception( 'Backup file not found.' ), [ 'step' => 'file_check', 'filename' => $filename ] );
             wp_send_json_error( 'file_not_found' );
         }

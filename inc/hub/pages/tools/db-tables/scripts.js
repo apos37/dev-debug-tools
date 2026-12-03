@@ -4,6 +4,57 @@ DevDebugTools.Helpers.log_localization( 'ddtt_db_tables' );
 
 // Now start jQuery
 jQuery( document ).ready( function( $ ) {
+
+    /**
+     * Add a horizontal scrollbar above a scrolling table container and keep the two in sync
+     */
+    function initTopScroll( scroller ) {
+        let target = $( scroller.data( 'target' ) );
+        let inner = scroller.children();
+
+        function updateTopScroll() {
+            if ( ! target.is( ':visible' ) ) {
+                scroller.hide();
+                return;
+            }
+
+            scroller.show().css( 'width', target[ 0 ].clientWidth + 'px' );
+            inner.css( 'width', target[ 0 ].scrollWidth + 'px' );
+        }
+
+        let expected = { scroller: null, target: null };
+
+        function linkScroll( from, to, fromKey, toKey ) {
+            from.on( 'scroll', function() {
+                if ( expected[ fromKey ] !== null && Math.abs( from[ 0 ].scrollLeft - expected[ fromKey ] ) < 1 ) {
+                    expected[ fromKey ] = null;
+                    return;
+                }
+
+                let before = to[ 0 ].scrollLeft;
+                to[ 0 ].scrollLeft = from[ 0 ].scrollLeft;
+
+                if ( to[ 0 ].scrollLeft !== before ) {
+                    expected[ toKey ] = to[ 0 ].scrollLeft;
+                }
+            } );
+        }
+
+        linkScroll( scroller, target, 'scroller', 'target' );
+        linkScroll( target, scroller, 'target', 'scroller' );
+
+        let observer = new ResizeObserver( updateTopScroll );
+        observer.observe( target[ 0 ] );
+        target.find( 'table' ).each( function() {
+            observer.observe( this );
+        } );
+
+        updateTopScroll();
+    }
+
+    $( '.ddtt-top-scroll' ).each( function() {
+        initTopScroll( $( this ) );
+    } );
     
     /**
      * Load table records via AJAX
@@ -25,13 +76,13 @@ jQuery( document ).ready( function( $ ) {
         }, function( response ) {
             if ( response.success ) {
                 $( '#ddtt-record-value-table' ).html( response.data.html );
-                $( '#ddtt-records-pagination' ).html( response.data.pagination );
+                $( '#ddtt-records-pagination, #ddtt-records-pagination-top' ).html( response.data.pagination );
                 $( '#ddtt-total-records-count' ).text( response.data.total_records );
             } else {
                 $( '#ddtt-record-value-table' ).html(
                     '<tr><td colspan="100%"><em>' + response.data.message + '</em></td></tr>'
                 );
-                $( '#ddtt-records-pagination' ).html( '' );
+                $( '#ddtt-records-pagination, #ddtt-records-pagination-top' ).html( '' );
                 $( '#ddtt-total-records-count' ).text( '0' );
             }
         } );
@@ -91,6 +142,47 @@ jQuery( document ).ready( function( $ ) {
             loadTableRecords( table, page, search );
         }
     }
+
+    /**
+     * Run a read-only query
+     */
+    function runDbQuery() {
+        let query = $( '#ddtt-db-query' ).val();
+        let status = $( '#ddtt-db-query-status' );
+        let button = $( '#ddtt-run-db-query' );
+
+        button.prop( 'disabled', true );
+        status.removeClass( 'ddtt-query-error' ).text( ddtt_db_tables.i18n.running );
+
+        $.post( ajaxurl, {
+            action: 'ddtt_run_db_query',
+            nonce: ddtt_db_tables.nonce,
+            query: query
+        }, function( response ) {
+            if ( response.success ) {
+                $( '#ddtt-query-results-table' ).html( response.data.html );
+                $( '#ddtt-query-results-cont' ).show();
+                status.text( response.data.status );
+            } else {
+                $( '#ddtt-query-results-cont' ).hide();
+                status.addClass( 'ddtt-query-error' ).text( response.data && response.data.message ? response.data.message : ddtt_db_tables.i18n.failed );
+            }
+        } ).fail( function() {
+            $( '#ddtt-query-results-cont' ).hide();
+            status.addClass( 'ddtt-query-error' ).text( ddtt_db_tables.i18n.failed );
+        } ).always( function() {
+            button.prop( 'disabled', false );
+        } );
+    }
+
+    $( '#ddtt-run-db-query' ).on( 'click', runDbQuery );
+
+    $( '#ddtt-db-query' ).on( 'keydown', function( e ) {
+        if ( e.key === 'Enter' && ( e.ctrlKey || e.metaKey ) ) {
+            e.preventDefault();
+            runDbQuery();
+        }
+    } );
     
     // Handle view more/less for truncated values
     $( document ).on( 'click', '.ddtt-view-more', function( e ) {

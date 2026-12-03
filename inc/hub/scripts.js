@@ -134,6 +134,46 @@ jQuery( document ).ready( function( $ ) {
 
 
     /**
+     * Favorite suggestions
+     */
+    $( document ).on( 'click', '.ddtt-tool-suggestion-button', function() {
+        const $button = $( this );
+        const $box    = $button.closest( '.ddtt-tool-suggestion' );
+        const action  = $button.data( 'do' );
+        const data    = {
+            action: 'ddtt_tool_usage_action',
+            slug: $box.data( 'slug' ),
+            do: action,
+            nonce: ddtt_header.nonce_tool_usage
+        };
+
+        if ( action === 'dismiss' ) {
+            $box.remove();
+            $.post( ajaxurl, data );
+            return;
+        }
+
+        const label = $button.html();
+        $box.find( 'button' ).prop( 'disabled', true );
+        $button.html( '<span class="ddtt-spinner"></span> ' + $( '<span>' ).text( $button.data( 'busy' ) ).html() );
+
+        const restore = function() {
+            $button.html( label );
+            $box.find( 'button' ).prop( 'disabled', false );
+        };
+
+        $.post( ajaxurl, data ).done( function( response ) {
+            if ( ! response.success ) {
+                restore();
+                return;
+            }
+
+            window.location.reload();
+        } ).fail( restore );
+    } );
+
+
+    /**
      * Navigation Menu
      */
     $( '#ddtt-nav-dropdown' ).on( 'change', function() {
@@ -143,8 +183,13 @@ jQuery( document ).ready( function( $ ) {
         if ( ddtt_header.open_nav_new_tab ) {
             window.open( url, '_blank' );
         } else {
+            $( '#ddtt-nav-spinner' ).prop( 'hidden', false );
             window.location.href = url;
         }
+    } );
+
+    $( window ).on( 'pageshow', function() {
+        $( '#ddtt-nav-spinner' ).prop( 'hidden', true );
     } );
 
 } );

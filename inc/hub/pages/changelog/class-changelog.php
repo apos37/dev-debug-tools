@@ -46,6 +46,9 @@ class Changelog {
         $changelog = preg_replace( '/^==\s*Changelog\s*==\s*/mi', '', $changelog );
         $changelog = preg_replace( '/^\[See the full changelog\].*$/mi', '', $changelog );
 
+        $changelog = str_replace( "\r\n", "\n", $changelog );
+        $changelog = preg_replace( '/^(\s*=+\s*)([^=\n]+?)(\s*=+)[ \t]*(\/\/\s*TODO:?)[ \t]*$/mi', '$1$2 $4$3', $changelog );
+
         $entries_raw = preg_split( '/^\s*=+\s*(.*?)\s*=+\s*$/m', $changelog, -1, PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_NO_EMPTY );
         $entries = [];
         for ( $i = 0; $i < count( $entries_raw ) - 1; $i += 2 ) {

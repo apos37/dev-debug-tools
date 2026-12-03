@@ -24,6 +24,25 @@ class DbTables {
 
 
     /**
+     * Maximum rows shown for a custom query
+     */
+    const QUERY_MAX_ROWS = 500;
+
+
+    /**
+     * Seconds a custom query may run before the database stops it
+     */
+    const QUERY_TIMEOUT = 10;
+
+
+    /**
+     * Words that are never allowed in a custom query (checked outside strings and comments)
+     * They can change data, lock rows or tables, read or write server files, or stall the database.
+     */
+    const BLOCKED_KEYWORDS = [ 'INSERT', 'UPDATE', 'DELETE', 'INTO', 'OUTFILE', 'DUMPFILE', 'LOAD', 'LOAD_FILE', 'DROP', 'ALTER', 'CREATE', 'TRUNCATE', 'RENAME', 'GRANT', 'REVOKE', 'LOCK', 'UNLOCK', 'SHARE', 'CALL', 'HANDLER', 'PREPARE', 'EXECUTE', 'SLEEP', 'BENCHMARK', 'GET_LOCK' ];
+
+
+    /**
      * Nonce
      *
      * @var string
@@ -56,6 +75,8 @@ class DbTables {
         add_action( 'admin_enqueue_scripts', [ $this, 'enqueue_assets' ] );
         add_action( 'wp_ajax_ddtt_get_table_records', [ $this, 'ajax_get_db_table' ] );
         add_action( 'wp_ajax_nopriv_ddtt_get_table_records', '__return_false' );
+        add_action( 'wp_ajax_ddtt_run_db_query', [ $this, 'ajax_run_db_query' ] );
+        add_action( 'wp_ajax_nopriv_ddtt_run_db_query', '__return_false' );
     } // End __construct()
 
 
@@ -82,6 +103,8 @@ class DbTables {
             'i18n'       => [
                 'loading'      => __( 'Loading', 'dev-debug-tools' ),
                 'not_selected' => __( 'The selected table records will be displayed here.', 'dev-debug-tools' ),
+                'running'      => __( 'Running query...', 'dev-debug-tools' ),
+                'failed'       => __( 'The query could not be run.', 'dev-debug-tools' ),
             ],
         ] );
     } // End enqueue_assets()
@@ -162,7 +185,7 @@ class DbTables {
                     "SELECT * FROM `" . esc_sql( $table ) . "` $where_sql LIMIT %d OFFSET %d", // phpcs:ignore 
                     ...array_merge( $where_values, [ $per_page, $offset ] )
                 ),
-                ARRAY_A
+                ARRAY_N
             );
         } else {
             // phpcs:ignore
@@ -172,48 +195,11 @@ class DbTables {
                     $per_page,
                     $offset
                 ),
-                ARRAY_A
+                ARRAY_N
             );
         }
 
-        // Build HTML table
-        ob_start();
-        echo '<thead><tr>';
-        foreach ( $columns as $col ) {
-            echo '<th>' . esc_html( $col ) . '</th>';
-        }
-        echo '</tr></thead><tbody>';
-
-        if ( $rows ) {
-            foreach ( $rows as $row ) {
-                echo '<tr>';
-                foreach ( $columns as $col ) {
-                    $val = $row[ $col ] ?? '';
-                    $escaped = esc_html( $val );
-                    if ( strlen( $escaped ) > self::CHARACTER_LIMIT ) {
-                        $truncated = mb_substr( $val, 0, self::CHARACTER_LIMIT ) . '...';
-                        $uid = uniqid( 'ddtt_viewmore_' );
-                        echo '<td>';
-                        echo '<div class="ddtt-truncated-value">' . esc_html( $truncated ) . '</div>';
-                        echo '<a href="#" class="ddtt-view-more" data-target="' . esc_attr( $uid ) . '">' . esc_html__( 'View More', 'dev-debug-tools' ) . '</a>';
-                        echo '<div id="' . esc_attr( $uid ) . '" class="ddtt-full-value" style="display:none; max-width:600px; word-break:break-word; white-space:pre-wrap;">' . esc_html( $val ) . '<br><a href="#" class="ddtt-view-less" data-target="' . esc_attr( $uid ) . '">' . esc_html__( 'View Less', 'dev-debug-tools' ) . '</a></div>';
-                        echo '</td>';
-                    } else {
-                        echo '<td>' . esc_html( $val ) . '</td>';
-                    }
-                }
-                echo '</tr>';
-            }
-        } else {
-            echo '<tr><td colspan="' . esc_attr( count( $columns ) ) . '"><em>' . esc_html__( 'No records found.', 'dev-debug-tools' ) . '</em></td></tr>';
-        }
-        echo '</tbody>';
-
-        echo '<tfoot><tr>';
-        foreach ( $columns as $col ) {
-            echo '<th>' . esc_html( $col ) . '</th>';
-        }
-        echo '</tr></tfoot>';
+        $html = self::render_table_html( $columns, (array) $rows );
 
         // Pagination
         $pagination_html = '';
@@ -256,9 +242,281 @@ class DbTables {
             $pagination_html .= '</div>';
         }
 
-        $html = ob_get_clean();
         wp_send_json_success( [ 'html' => $html, 'pagination' => $pagination_html, 'total_records' => $total ] );
     } // End ajax_get_db_table()
+
+
+    /**
+     * AJAX handler to run a read-only query
+     *
+     * @return void
+     */
+    public function ajax_run_db_query() : void {
+        check_ajax_referer( $this->nonce, 'nonce' );
+        if ( ! current_user_can( 'manage_options' ) || ! Helpers::is_dev() || ! self::supports_read_only_queries() ) {
+            wp_send_json_error( [ 'message' => __( 'Only developers can run queries and your database must support read-only transactions.', 'dev-debug-tools' ) ] );
+        }
+
+        global $wpdb;
+
+        $sql = isset( $_POST[ 'query' ] ) ? trim( wp_unslash( $_POST[ 'query' ] ) ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Raw SQL is validated by validate_read_only_query() and run in a read-only transaction.
+        update_user_meta( get_current_user_id(), 'ddtt_last_db_query', $sql );
+
+        $sql = str_replace( '{prefix}', $wpdb->prefix, $sql );
+        $sql_mode = (string) $wpdb->get_var( 'SELECT @@SESSION.sql_mode' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+        $error = self::validate_read_only_query( $sql, stripos( $sql_mode, 'NO_BACKSLASH_ESCAPES' ) === false );
+        if ( $error ) {
+            wp_send_json_error( [ 'message' => $error ] );
+        }
+
+        $is_mariadb = stripos( $wpdb->db_server_info(), 'mariadb' ) !== false;
+        $timeout_var = $is_mariadb ? 'max_statement_time' : 'max_execution_time';
+        $timeout_value = $is_mariadb ? self::QUERY_TIMEOUT : self::QUERY_TIMEOUT * 1000;
+        $suppress = $wpdb->suppress_errors( true );
+
+        // phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Developer-only read-only query tool; the query is validated and run in a read-only transaction that is rolled back.
+        $wpdb->query( $wpdb->prepare( "SET SESSION {$timeout_var} = %d", $timeout_value ) );
+        $wpdb->query( $wpdb->prepare( 'SET SESSION sql_select_limit = %d', self::QUERY_MAX_ROWS + 1 ) );
+
+        if ( $wpdb->query( 'START TRANSACTION READ ONLY' ) === false ) {
+            $this->reset_query_session( $timeout_var, $suppress );
+            wp_send_json_error( [ 'message' => __( 'Queries are disabled because this database does not support read-only transactions. MySQL 5.6.5 or MariaDB 10.0 or newer is required.', 'dev-debug-tools' ) ] );
+        }
+
+        $start = microtime( true );
+        $rows = $wpdb->get_results( $sql, ARRAY_N );
+        $seconds = microtime( true ) - $start;
+        $query_error = $wpdb->last_error;
+        $columns = $query_error ? [] : (array) $wpdb->get_col_info( 'name' );
+
+        $wpdb->query( 'ROLLBACK' );
+        // phpcs:enable
+        $this->reset_query_session( $timeout_var, $suppress );
+
+        if ( $query_error ) {
+            /* translators: %s: database error message */
+            wp_send_json_error( [ 'message' => sprintf( __( 'Database error: %s', 'dev-debug-tools' ), $query_error ) ] );
+        }
+
+        $rows = (array) $rows;
+        $limited = count( $rows ) > self::QUERY_MAX_ROWS;
+        if ( $limited ) {
+            $rows = array_slice( $rows, 0, self::QUERY_MAX_ROWS );
+        }
+
+        if ( empty( $columns ) && ! empty( $rows ) ) {
+            $columns = array_keys( $rows[0] );
+        }
+
+        /* translators: 1: number of rows, 2: seconds the query took */
+        $status = sprintf( _n( '%1$s row in %2$s seconds.', '%1$s rows in %2$s seconds.', count( $rows ), 'dev-debug-tools' ), number_format_i18n( count( $rows ) ), number_format_i18n( $seconds, 3 ) );
+        if ( $limited ) {
+            /* translators: %d: maximum number of rows shown */
+            $status .= ' ' . sprintf( __( 'Only the first %d rows are shown. Add LIMIT and OFFSET to see more.', 'dev-debug-tools' ), self::QUERY_MAX_ROWS );
+        }
+
+        wp_send_json_success( [ 'html' => self::render_table_html( $columns, $rows ), 'status' => $status ] );
+    } // End ajax_run_db_query()
+
+
+    /**
+     * Restore the session settings changed for a custom query.
+     *
+     * @param string $timeout_var The timeout variable that was set.
+     * @param bool   $suppress    The previous suppress_errors state.
+     * @return void
+     */
+    private function reset_query_session( $timeout_var, $suppress ) : void {
+        global $wpdb;
+        // phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Resetting session variables to their defaults.
+        $wpdb->query( "SET SESSION {$timeout_var} = DEFAULT" );
+        $wpdb->query( 'SET SESSION sql_select_limit = DEFAULT' );
+        // phpcs:enable
+        $wpdb->suppress_errors( $suppress );
+    } // End reset_query_session()
+
+
+    /**
+     * Check if the database supports read-only transactions.
+     * Requires MySQL 5.6.5+ or MariaDB 10.0+.
+     *
+     * @return bool
+     */
+    public static function supports_read_only_queries() : bool {
+        global $wpdb;
+        $info = (string) $wpdb->db_server_info();
+        $is_mariadb = stripos( $info, 'mariadb' ) !== false;
+
+        if ( $is_mariadb ) {
+            $info = preg_replace( '/^5\.5\.5-/', '', $info );
+        }
+
+        if ( ! preg_match( '/\d+\.\d+\.\d+/', $info, $match ) ) {
+            return false;
+        }
+
+        return version_compare( $match[0], $is_mariadb ? '10.0.0' : '5.6.5', '>=' );
+    } // End supports_read_only_queries()
+
+
+    /**
+     * Check that a query only reads data.
+     * Strings and comments are removed first so their contents cannot trigger or hide a keyword.
+     *
+     * @param string $sql               The query.
+     * @param bool   $backslash_escapes Whether the database treats backslashes in strings as escapes.
+     * @return string|null Error message, or null if the query is allowed.
+     */
+    public static function validate_read_only_query( $sql, $backslash_escapes = true ) : ?string {
+        $scrubbed = self::scrub_sql( $sql, $backslash_escapes );
+        if ( $scrubbed === null ) {
+            return __( 'The query has an unclosed quote or comment, or a /*! ... */ comment, which the database runs as code.', 'dev-debug-tools' );
+        }
+
+        $scrubbed = rtrim( trim( $scrubbed ), "; \t\n\r" );
+        if ( $scrubbed === '' ) {
+            return __( 'Enter a query to run.', 'dev-debug-tools' );
+        }
+
+        if ( strpos( $scrubbed, ';' ) !== false ) {
+            return __( 'Only one statement can be run at a time.', 'dev-debug-tools' );
+        }
+
+        if ( ! preg_match( '/^[\s(]*(SELECT|SHOW|DESCRIBE|DESC|EXPLAIN|WITH)\b/i', $scrubbed ) ) {
+            return __( 'Only SELECT, SHOW, DESCRIBE, EXPLAIN, and WITH queries can be run.', 'dev-debug-tools' );
+        }
+
+        if ( preg_match( '/\b(' . implode( '|', self::BLOCKED_KEYWORDS ) . ')\b/i', $scrubbed, $match ) ) {
+            /* translators: %s: blocked SQL keyword */
+            return sprintf( __( '%s is not allowed because it can change data, lock rows or tables, read or write files on the server, or stall the database.', 'dev-debug-tools' ), strtoupper( $match[1] ) );
+        }
+
+        return null;
+    } // End validate_read_only_query()
+
+
+    /**
+     * Replace string literals, quoted identifiers, and comments with placeholders.
+     *
+     * @param string $sql               The query.
+     * @param bool   $backslash_escapes Whether the database treats backslashes in strings as escapes.
+     * @return string|null Scrubbed query, or null if a quote or comment is unclosed or an executable comment is found.
+     */
+    private static function scrub_sql( $sql, $backslash_escapes ) : ?string {
+        $out = '';
+        $length = strlen( $sql );
+        $i = 0;
+
+        while ( $i < $length ) {
+            $char = $sql[ $i ];
+            $next = $sql[ $i + 1 ] ?? '';
+
+            if ( $char === '/' && $next === '*' ) {
+                if ( ( $sql[ $i + 2 ] ?? '' ) === '!' ) {
+                    return null;
+                }
+                $end = strpos( $sql, '*/', $i + 2 );
+                if ( $end === false ) {
+                    return null;
+                }
+                $out .= ' ';
+                $i = $end + 2;
+                continue;
+            }
+
+            if ( $char === '#' || ( $char === '-' && $next === '-' && ( $i + 2 >= $length || ctype_space( $sql[ $i + 2 ] ) ) ) ) {
+                $end = strpos( $sql, "\n", $i );
+                $out .= ' ';
+                $i = $end === false ? $length : $end;
+                continue;
+            }
+
+            if ( $char === "'" || $char === '"' || $char === '`' ) {
+                $j = $i + 1;
+                while ( $j < $length ) {
+                    if ( $backslash_escapes && $sql[ $j ] === '\\' && $char !== '`' ) {
+                        $j += 2;
+                        continue;
+                    }
+                    if ( $sql[ $j ] === $char ) {
+                        if ( ( $sql[ $j + 1 ] ?? '' ) === $char ) {
+                            $j += 2;
+                            continue;
+                        }
+                        break;
+                    }
+                    $j++;
+                }
+
+                if ( $j >= $length ) {
+                    return null;
+                }
+                $out .= $char === '`' ? ' x ' : " '' ";
+                $i = $j + 1;
+                continue;
+            }
+
+            $out .= $char;
+            $i++;
+        }
+
+        return $out;
+    } // End scrub_sql()
+
+
+    /**
+     * Build the records table.
+     *
+     * @param array $columns Column names.
+     * @param array $rows    Rows as numeric arrays in column order.
+     * @return string
+     */
+    private static function render_table_html( $columns, $rows ) : string {
+        $head = '';
+        foreach ( $columns as $col ) {
+            $head .= '<th>' . esc_html( $col ) . '</th>';
+        }
+
+        $body = '';
+        foreach ( $rows as $row ) {
+            $body .= '<tr>';
+            foreach ( array_keys( $columns ) as $index ) {
+                $body .= self::render_cell( $row[ $index ] ?? null );
+            }
+            $body .= '</tr>';
+        }
+
+        if ( $body === '' ) {
+            $body = '<tr><td colspan="' . esc_attr( max( 1, count( $columns ) ) ) . '"><em>' . esc_html__( 'No records found.', 'dev-debug-tools' ) . '</em></td></tr>';
+        }
+
+        return '<thead><tr>' . $head . '</tr></thead><tbody>' . $body . '</tbody><tfoot><tr>' . $head . '</tr></tfoot>';
+    } // End render_table_html()
+
+
+    /**
+     * Build a table cell, truncating long values.
+     *
+     * @param mixed $val The cell value.
+     * @return string
+     */
+    private static function render_cell( $val ) : string {
+        if ( $val === null ) {
+            return '<td><em class="ddtt-null-value">NULL</em></td>';
+        }
+
+        $val = (string) $val;
+        if ( mb_strlen( $val ) <= self::CHARACTER_LIMIT ) {
+            return '<td>' . esc_html( $val ) . '</td>';
+        }
+
+        $uid = uniqid( 'ddtt_viewmore_' );
+        return '<td>'
+            . '<div class="ddtt-truncated-value">' . esc_html( mb_substr( $val, 0, self::CHARACTER_LIMIT ) . '...' ) . '</div>'
+            . '<a href="#" class="ddtt-view-more" data-target="' . esc_attr( $uid ) . '">' . esc_html__( 'View More', 'dev-debug-tools' ) . '</a>'
+            . '<div id="' . esc_attr( $uid ) . '" class="ddtt-full-value" style="display:none; max-width:600px; word-break:break-word; white-space:pre-wrap;">' . esc_html( $val ) . '<br><a href="#" class="ddtt-view-less" data-target="' . esc_attr( $uid ) . '">' . esc_html__( 'View Less', 'dev-debug-tools' ) . '</a></div>'
+            . '</td>';
+    } // End render_cell()
 
 
     /**

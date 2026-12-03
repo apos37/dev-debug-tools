@@ -1,0 +1,11 @@
+.ddtt-userini-file-select {
+    margin: 0 0 15px;
+}
+
+.ddtt-userini-file-select select {
+    min-width: 250px;
+}
+
+#ddtt-magic-cleaner {
+    display: none;
+}

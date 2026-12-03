@@ -678,7 +678,7 @@ jQuery( document ).ready( function( $ ) {
             e.preventDefault();
 
             $.post( ajaxurl, {
-                action: 'ddtt_delete_preview_file',
+                action: 'ddtt_' + shortname + '_delete_preview_file',
                 nonce: ddtt_file_editor.nonce
             }, function( response ) {
                 if ( response.success ) {
@@ -807,9 +807,9 @@ jQuery( document ).ready( function( $ ) {
     /**
      * Warning for htaccess file download
      */
-    if ( shortname === 'htaccess' ) {
+    if ( shortname === 'htaccess' || shortname === 'userini' ) {
         $( '#ddtt-download-file' ).on( 'click', function() {
-            alert( ddtt_file_editor.i18n.htaccess_warning );
+            alert( ddtt_file_editor.i18n.htaccess_warning.replace( '.htaccess', ddtt_file_editor.properties.filename ) );
         } );
     }
 

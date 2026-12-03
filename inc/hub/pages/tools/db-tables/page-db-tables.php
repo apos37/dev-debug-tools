@@ -31,6 +31,11 @@ $selected_table_total_records = 0;
 if ( $selected_table_name && in_array( $selected_table_name, $tables, true ) ) {
     $selected_table_total_records = (int) $wpdb->get_var( "SELECT COUNT(*) FROM `" . esc_sql( $selected_table_name ) . "`" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- Table name validated against SHOW TABLES and escaped; identifiers cannot use placeholders on WP 6.0.
 }
+
+// Read-only queries
+$can_query = Helpers::is_dev() && DbTables::supports_read_only_queries();
+$last_query = $can_query ? (string) get_user_meta( get_current_user_id(), 'ddtt_last_db_query', true ) : '';
+$shortcut = Helpers::get_os() === 'mac' ? 'Cmd + Enter' : 'Ctrl + Enter';
 ?>
 
 <div id="ddtt-page-title-section">
@@ -87,6 +92,10 @@ if ( $selected_table_name && in_array( $selected_table_name, $tables, true ) ) {
         </div>
     </div>
 
+    <div id="ddtt-records-pagination-top"></div>
+
+    <div class="ddtt-top-scroll" data-target="#ddtt-record-value-table-cont"><div></div></div>
+
     <div id="ddtt-record-value-table-cont">
         <table class="ddtt-table" id="ddtt-record-value-table">
             <tr><th></th></tr>
@@ -95,5 +104,31 @@ if ( $selected_table_name && in_array( $selected_table_name, $tables, true ) ) {
     </div>
 
     <div id="ddtt-records-pagination"></div>
+
+    <?php if ( $can_query ) : ?>
+        <div id="ddtt-db-query-section">
+            <h3><?php esc_html_e( 'Run a Read-Only Query:', 'dev-debug-tools' ); ?></h3>
+            <p class="description">
+                <?php
+                echo esc_html( sprintf(
+                    /* translators: 1: maximum rows, 2: timeout in seconds */
+                    __( 'Only SELECT, SHOW, DESCRIBE, EXPLAIN, and WITH queries can be run, one at a time. Each one runs inside a read-only transaction that is rolled back afterward, so nothing can be changed. Use {prefix} for the table prefix. Up to %1$d rows are shown, and a query is stopped after %2$d seconds.', 'dev-debug-tools' ),
+                    DbTables::QUERY_MAX_ROWS,
+                    DbTables::QUERY_TIMEOUT
+                ) );
+                ?>
+            </p>
+            <textarea id="ddtt-db-query" rows="6" spellcheck="false" placeholder="<?php echo esc_attr( "SELECT ID, post_title FROM {prefix}posts WHERE post_status = 'publish' LIMIT 20" ); ?>"><?php echo esc_textarea( $last_query ); ?></textarea>
+            <div id="ddtt-db-query-actions">
+                <button type="button" id="ddtt-run-db-query" class="ddtt-button"><?php esc_html_e( 'Run Query', 'dev-debug-tools' ); ?></button>
+                <span class="description"><?php echo esc_html( $shortcut ); ?></span>
+                <span id="ddtt-db-query-status"></span>
+            </div>
+            <div class="ddtt-top-scroll" data-target="#ddtt-query-results-cont"><div></div></div>
+            <div id="ddtt-query-results-cont" style="display: none;">
+                <table class="ddtt-table" id="ddtt-query-results-table"></table>
+            </div>
+        </div>
+    <?php endif; ?>
 
 </section>

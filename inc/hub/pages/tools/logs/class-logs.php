@@ -211,10 +211,12 @@ class Logs {
      * @return array|false
      */
     public static function get_path( $log_slug = null ) : array|false {
-        $upload_dir  = wp_upload_dir();
+        if ( ! class_exists( __NAMESPACE__ . '\Activity_Log' ) ) {
+            require_once Bootstrap::path( 'inc/hub/pages/tools/logs/class-activity.php' );
+        }
+
         $content_dir = WP_CONTENT_DIR;
         $content_url = content_url();
-        $textdomain = Bootstrap::textdomain();
 
         // Default paths
         $path_data = [
@@ -231,8 +233,8 @@ class Logs {
                 'url' => admin_url( 'error_log' ),
             ],
             'activity'    => [
-                'abs' => $upload_dir[ 'basedir' ] . '/' . $textdomain . '/activity.log',
-                'url' => $upload_dir[ 'baseurl' ] . '/' . $textdomain . '/activity.log',
+                'abs' => Activity_Log::log_location()[ 'dir' ] . 'activity.log',
+                'url' => false,
             ],
         ];
 

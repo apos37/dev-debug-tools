@@ -203,6 +203,111 @@ jQuery( document ).ready( function( $ ) {
 
 
     /**
+     * Reset, export and import the tool order and favorites
+     */
+    $( '#ddtt-reset-tools' ).on( 'click', function( e ) {
+        e.preventDefault();
+
+        if ( ! confirm( ddtt_tools.i18n.resetConfirm ) ) {
+            return;
+        }
+
+        $.post( ajaxurl, { action: 'ddtt_reset_tools', nonce: ddtt_tools.nonce } ).done( function( response ) {
+            if ( response.success ) {
+                window.location.reload();
+            } else {
+                alert( ddtt_tools.i18n.failed );
+            }
+        } ).fail( function() {
+            alert( ddtt_tools.i18n.failed );
+        } );
+    } );
+
+    $( '#ddtt-export-tools' ).on( 'click', function( e ) {
+        e.preventDefault();
+
+        $.post( ajaxurl, { action: 'ddtt_export_tools', nonce: ddtt_tools.nonce } ).done( function( response ) {
+            if ( ! response.success ) {
+                alert( ddtt_tools.i18n.failed );
+                return;
+            }
+
+            const blob = new Blob( [ JSON.stringify( response.data, null, 2 ) ], { type: 'application/json' } );
+            const link = document.createElement( 'a' );
+            link.href = URL.createObjectURL( blob );
+            link.download = 'ddtt-tools-layout.json';
+            document.body.appendChild( link );
+            link.click();
+            link.remove();
+            URL.revokeObjectURL( link.href );
+        } ).fail( function() {
+            alert( ddtt_tools.i18n.failed );
+        } );
+    } );
+
+    $( '#ddtt-import-tools' ).on( 'click', function( e ) {
+        e.preventDefault();
+        $( '#ddtt-import-tools-file' ).trigger( 'click' );
+    } );
+
+    $( '#ddtt-import-tools-file' ).on( 'change', function() {
+        const input = this;
+        const file  = input.files[ 0 ];
+        if ( ! file ) {
+            return;
+        }
+
+        const reader = new FileReader();
+        reader.onload = function() {
+            input.value = '';
+
+            let parsed = null;
+            try {
+                parsed = JSON.parse( reader.result );
+            } catch ( err ) {
+                parsed = null;
+            }
+
+            if ( ! parsed || parsed.type !== 'ddtt-tools-layout' ) {
+                alert( ddtt_tools.i18n.importInvalid );
+                return;
+            }
+
+            if ( ! confirm( ddtt_tools.i18n.importConfirm ) ) {
+                return;
+            }
+
+            $.post( ajaxurl, { action: 'ddtt_import_tools', data: reader.result, nonce: ddtt_tools.nonce } ).done( function( response ) {
+                if ( response.success ) {
+                    window.location.reload();
+                } else {
+                    alert( ddtt_tools.i18n.importInvalid );
+                }
+            } ).fail( function() {
+                alert( ddtt_tools.i18n.failed );
+            } );
+        };
+        reader.readAsText( file );
+    } );
+
+
+    /**
+     * Show or hide the heart on a tool in the Navigate dropdown
+     *
+     * @param string slug The tool slug.
+     * @param boolean favorited Whether the tool is favorited.
+     */
+    function updateNavOption( slug, favorited ) {
+        $( '#ddtt-nav-dropdown option' ).filter( function() {
+            return ( $( this ).val() || '' ).indexOf( 'tool=' + slug ) !== -1 && /tool=[^&]*$/.test( $( this ).val() ) && $( this ).val().split( 'tool=' ).pop() === slug;
+        } ).each( function() {
+            const name = $( this ).text().replace( /[\u00A0\s]+♥$/, '' );
+            $( this ).text( favorited ? name + '\u00A0\u00A0♥' : name );
+        } );
+    }
+
+
+    /**
      * Update the favorite menu item
      *
      * @param string slug The tool slug.
@@ -300,6 +405,7 @@ jQuery( document ).ready( function( $ ) {
         const enabled = $toolItem.find( '.ddtt-toggle-wrapper input[type="checkbox"]' ).is( ':checked' );
 
         updateFavoriteMenuItem( slug, label, favorited, enabled );
+        updateNavOption( slug, favorited );
 
         $.post( ajaxurl, {
             action: 'ddtt_favorite_tool',

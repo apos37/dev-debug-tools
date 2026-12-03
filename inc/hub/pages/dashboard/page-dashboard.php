@@ -6,8 +6,40 @@ if ( ! defined( 'ABSPATH' ) ) exit;
 
 $is_dev = Helpers::is_dev();
 
-// Check if WP_DEBUG is enabled
-$wp_debug = defined( 'WP_DEBUG' ) && WP_DEBUG;
+// WP_DEBUG switch
+$debug_status  = DebugToggle::status();
+$debug_state   = $debug_status[ 'state' ];
+$debug_pending = $debug_status[ 'pending' ];
+$debug_set_elsewhere = $debug_state === 'external' && ! $debug_pending;
+$debug_label   = [
+    'on'       => __( 'Enabled', 'dev-debug-tools' ),
+    'partial'  => __( 'Partial', 'dev-debug-tools' ),
+    'off'      => __( 'Disabled', 'dev-debug-tools' ),
+    'external' => $debug_pending ? __( 'Disabled', 'dev-debug-tools' ) : __( 'Enabled', 'dev-debug-tools' ),
+][ $debug_state ];
+$debug_class   = in_array( $debug_state, [ 'on' ], true ) ? 'enabled' : ( in_array( $debug_state, [ 'partial', 'external' ], true ) && ! $debug_pending ? 'partial' : 'disabled' );
+$debug_checked = in_array( $debug_state, [ 'on', 'partial' ], true );
+$debug_switch  = $is_dev && ( $debug_status[ 'can_toggle' ] || $debug_set_elsewhere );
+$debug_disabled = $debug_set_elsewhere;
+$debug_notes   = [];
+if ( $debug_pending ) {
+    $debug_notes[] = esc_html__( 'Waiting for the server to pick up the change. This can take a few minutes if it caches PHP files.', 'dev-debug-tools' );
+} elseif ( $debug_state === 'partial' ) {
+    $debug_notes[] = esc_html__( 'Some of the selected options are missing from wp-config.php.', 'dev-debug-tools' );
+} elseif ( $debug_set_elsewhere ) {
+    $debug_notes[] = esc_html__( 'WP_DEBUG is set somewhere other than wp-config.php, so it cannot be switched here.', 'dev-debug-tools' );
+}
+if ( $is_dev && ! $debug_status[ 'can_toggle' ] && ! $debug_set_elsewhere ) {
+    $debug_notes[] = esc_html__( 'wp-config.php is not writable, so the switch is unavailable.', 'dev-debug-tools' );
+}
+if ( $debug_status[ 'auto_off' ] ) {
+    /* translators: %s: time */
+    $debug_notes[] = sprintf( esc_html__( 'Turns off automatically at %s.', 'dev-debug-tools' ), esc_html( wp_date( get_option( 'time_format' ), $debug_status[ 'auto_off' ] ) ) );
+}
+if ( in_array( $debug_state, [ 'on', 'partial' ], true ) && in_array( 'debug_log', DebugToggle::managed_keys(), true ) && DebugToggle::debug_log_exposed() ) {
+    /* translators: %s: link to the HTACCESS tool */
+    $debug_notes[] = '<strong class="ddtt-debug-warning"><span class="dashicons dashicons-warning" aria-hidden="true"></span> ' . sprintf( esc_html__( 'debug.log may be public. Add the "Prevent Debug.log from Being Public" snippet on the %s tab.', 'dev-debug-tools' ), '<a href="' . esc_url( Bootstrap::tool_url( 'htaccess' ) ) . '">.htaccess</a>' ) . '</strong>';
+}
 
 // Version
 $versions = Dashboard::get_versions();
@@ -57,6 +89,11 @@ $base_url  = Bootstrap::author_uri();
 $text_domain = 'dev-debug-tools';
 
 $our_links = [
+    'plugins' => [
+        'label'    => __( 'Recommended Plugins', 'dev-debug-tools' ),
+        'url'      => admin_url( 'plugin-install.php?tab=dev_debug_tools' ),
+        'internal' => true,
+    ],
     'video' => [
         'label' => __( 'Video Tutorial', 'dev-debug-tools' ),
         'url'   => "https://youtu.be/36aebqdzHQw",
@@ -101,14 +138,26 @@ $our_links = [
                     </button>
                     <button class="ddtt-button" type="submit" name="ddtt-download-status-report" title="Text file with system status report to share when seeking support" style="margin-top: 10px;">
                         <span class="dashicons dashicons-media-text"></span>
-                        <span class="button-label"><?php esc_html_e( 'Download System Status Report', 'dev-debug-tools' ); ?></span>
+                        <span class="button-label"><?php esc_html_e( 'Download Full System Report', 'dev-debug-tools' ); ?></span>
                     </button>
                 </form>
             </div>
         <?php endif; ?>
-        <div id="ddtt-debug-info" class="<?php echo esc_html( $wp_debug ? 'enabled' : 'disabled' ); ?>">
+        <div id="ddtt-debug-info" class="<?php echo esc_attr( $debug_class ); ?>">
             <span class="ddtt-debug-info-label"><?php esc_html_e( 'WP_DEBUG:', 'dev-debug-tools' ); ?></span>
-            <span class="ddtt-debug-info-value"><?php echo esc_html( $wp_debug ? 'Enabled' : 'Disabled' ); ?></span>
+            <span class="ddtt-debug-info-value">
+                <?php if ( $debug_switch ) : ?>
+                    <label class="ddtt-debug-switch">
+                        <input type="checkbox" id="ddtt-debug-toggle" role="switch" <?php checked( $debug_checked ); ?> <?php disabled( $debug_disabled ); ?>>
+                        <span class="ddtt-debug-switch-track" aria-hidden="true"></span>
+                        <span class="ddtt-debug-switch-text"><?php echo esc_html( $debug_label ); ?></span>
+                        <span class="dashicons dashicons-update ddtt-debug-spinner" aria-hidden="true"></span>
+                    </label>
+                <?php else : ?>
+                    <?php echo esc_html( $debug_label ); ?>
+                <?php endif; ?>
+            </span>
+            <span class="ddtt-debug-info-note" id="ddtt-debug-note" role="status"><?php echo wp_kses( implode( ' ', $debug_notes ), [ 'a' => [ 'href' => [] ], 'strong' => [ 'class' => [] ], 'span' => [ 'class' => [], 'aria-hidden' => [] ] ] ); ?></span>
         </div>
     </div>
 </div>
@@ -477,9 +526,15 @@ $our_links = [
     <ul class="ddtt-support-links">
         <?php foreach ( $our_links as $link ) : ?>
             <li class="ddtt-support-item">
-                <a class="ddtt-button" href="<?php echo esc_url( $link[ 'url' ] ); ?>" target="_blank" rel="noopener noreferrer" class="ddtt-support-link">
-                    <?php echo esc_html( $link[ 'label' ] ); ?> <span class="dashicons dashicons-external" aria-label="External link"></span>
-                </a>
+                <?php if ( ! empty( $link[ 'internal' ] ) ) : ?>
+                    <a class="ddtt-button" href="<?php echo esc_url( $link[ 'url' ] ); ?>">
+                        <?php echo esc_html( $link[ 'label' ] ); ?>
+                    </a>
+                <?php else : ?>
+                    <a class="ddtt-button" href="<?php echo esc_url( $link[ 'url' ] ); ?>" target="_blank" rel="noopener noreferrer" class="ddtt-support-link">
+                        <?php echo esc_html( $link[ 'label' ] ); ?> <span class="dashicons dashicons-external" aria-label="External link"></span>
+                    </a>
+                <?php endif; ?>
             </li>
         <?php endforeach; ?>
     </ul>

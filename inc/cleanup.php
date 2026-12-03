@@ -13,6 +13,8 @@ class Cleanup {
      * Run the cleanup process
      */
     public static function run() {
+        $log_dir = (string) get_option( 'ddtt_activity_log_dir', '' );
+
         // Delete all options
         $options = self::get_all_options();
         foreach ( $options as $option_list ) {
@@ -28,7 +30,7 @@ class Cleanup {
         self::delete_transients();
 
         // Delete any files created by the plugin
-        self::delete_files();
+        self::delete_files( $log_dir );
     } // End run()
 
 
@@ -113,6 +115,10 @@ class Cleanup {
      */
     private static function get_config_files_options() {
         return [
+            'backups_keep',
+            'tool_usage_tracking',
+            'debug_toggle_snippets',
+            'debug_toggle_auto_off',
             'wpconfig_move_old_ddtt',
             'wpconfig_simplify_mysql_settings',
             'wpconfig_minimize_auth_comments',
@@ -128,6 +134,8 @@ class Cleanup {
             'htaccess_remove_double_line_spaces',
             'htaccess_remove_spaces_at_top_and_bottom',
             'htaccess_add_line_breaks_between_blocks',
+
+            'userini_paths',
         ];
     } // End get_config_files_options()
 
@@ -274,10 +282,15 @@ class Cleanup {
             'metadata_viewer_customizations', // class-metadata.php > ajax_get_metadata()
             'htaccess_viewer_customizations', // class-file-editor.php > ajax_update_colors()
             'wpconfig_viewer_customizations', // class-file-editor.php > ajax_update_colors()
+            'userini_viewer_customizations', // class-file-editor.php > ajax_update_colors()
             'htaccess_last_modified', // class-file-editor.php > ajax_save_edits()
             'wpconfig_last_modified', // class-file-editor.php > ajax_save_edits()
+            'userini_last_modified', // class-file-editor.php > ajax_save_edits()
             'htaccess_snippets', // class-file-editor.php > ajax_add_snippet()
             'wpconfig_snippets', // class-file-editor.php > ajax_add_snippet()
+            'userini_snippets', // class-file-editor.php > ajax_add_snippet()
+            'debug_toggle_state', // class-debug-toggle.php > apply()
+            'tool_usage', // class-tool-usage.php > record()
             'last_selected_post_type', // class-post-types.php > ajax_get_post_type()
             'deleted_site_options', // class-site-options.php > ajax_bulk_delete()
             'last_selected_taxonomy', // class-taxonomies.php > ajax_get_taxonomy()
@@ -293,7 +306,9 @@ class Cleanup {
             'test_mode', // menu.php > ajax_save_test_mode()
             'total_error_count', // class-logs.php > cache_total_error_count()
             'reset_plugin_data_now', // class-settings.php > ajax_reset_plugin_data()
-            'last_error' // class-dashboard.php > download_status_report()
+            'last_error', // class-dashboard.php > download_status_report(),
+            'testing_code', // class-dashboard.php > ajax_test_code(),
+            'activity_log_dir' // class-activity.php > log_location()
         ];
     } // End get_page_specific_options()
 
@@ -442,8 +457,10 @@ class Cleanup {
 
     /**
      * Delete any files created by the plugin
+     * 
+     * @param string $log_dir The directory containing log files to delete (default is '').
      */
-    private static function delete_files() {
+    private static function delete_files( string $log_dir = '' ) {
         if ( ! function_exists( 'WP_Filesystem' ) ) {
             require_once ABSPATH . 'wp-admin/includes/file.php';
         }
@@ -457,9 +474,15 @@ class Cleanup {
         $upload_dir = wp_upload_dir();
         $ddtt_dir   = trailingslashit( $upload_dir[ 'basedir' ] ) . 'dev-debug-tools/';
 
-        // Delete the directory and everything inside it
-        if ( $wp_filesystem->is_dir( $ddtt_dir ) ) {
-            $wp_filesystem->rmdir( $ddtt_dir, true );
+        $dirs = [ $ddtt_dir ];
+        if ( $log_dir !== '' && str_starts_with( basename( untrailingslashit( $log_dir ) ), 'dev-debug-tools' ) ) {
+            $dirs[] = $log_dir;
+        }
+
+        foreach ( array_unique( $dirs ) as $dir ) {
+            if ( $wp_filesystem->is_dir( $dir ) ) {
+                $wp_filesystem->rmdir( $dir, true );
+            }
         }
     } // End delete_files()
 

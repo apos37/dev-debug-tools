@@ -35,7 +35,7 @@
 }
 
 #ddtt-record-value-table-cont {
-    margin-top: 3rem;
+    margin-top: 0;
     /* overflow-x: auto; */
     white-space: nowrap;
     overflow: auto;
@@ -59,7 +59,76 @@
     justify-content: center;
 }
 
-#ddtt-records-pagination .ddtt-disabled {
+.ddtt-pagination .ddtt-disabled {
     opacity: 0.5;
     pointer-events: none;
+}
+
+#ddtt-records-pagination-top {
+    margin-top: 3rem;
+}
+
+#ddtt-records-pagination-top .ddtt-pagination {
+    margin-top: 0;
+    margin-bottom: 1rem;
+}
+
+.ddtt-top-scroll {
+    display: none;
+    overflow-x: auto;
+    overflow-y: hidden;
+}
+
+.ddtt-top-scroll > div {
+    height: 1px;
+}
+
+
+/* Read-Only Query */
+
+#ddtt-db-query-section {
+    margin-top: 4rem;
+}
+
+#ddtt-db-query {
+    width: 100%;
+    font-family: monospace;
+    font-size: 13px;
+    padding: 10px;
+    background: var(--color-bg-alt2);
+    color: inherit;
+    border: 1px solid var(--color-border);
+    border-radius: 5px;
+    resize: vertical;
+}
+
+#ddtt-db-query-actions {
+    display: flex;
+    gap: 15px;
+    align-items: center;
+    margin-top: 10px;
+}
+
+#ddtt-db-query-status.ddtt-query-error {
+    color: var(--color-error);
+    font-weight: bold;
+}
+
+#ddtt-db-query-section .ddtt-top-scroll {
+    margin-top: 2rem;
+}
+
+#ddtt-query-results-cont {
+    margin-top: 0;
+    white-space: nowrap;
+    overflow: auto;
+    max-height: 100vh;
+}
+
+#ddtt-query-results-table {
+    margin-top: 0 !important;
+}
+
+.ddtt-null-value {
+    opacity: 0.5;
 }

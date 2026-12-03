@@ -60,3 +60,12 @@ if ( $is_dev ) {
         <?php endforeach; ?>
     </ul>
 </section>
+
+<?php if ( $is_dev ) : ?>
+    <div id="ddtt-tools-actions">
+        <a href="#" id="ddtt-export-tools"><?php esc_html_e( '[Export Order & Favorites]', 'dev-debug-tools' ); ?></a>
+        <a href="#" id="ddtt-import-tools"><?php esc_html_e( '[Import Order & Favorites]', 'dev-debug-tools' ); ?></a>
+        <input type="file" id="ddtt-import-tools-file" accept=".json,application/json" hidden>
+        <a href="#" id="ddtt-reset-tools"><?php esc_html_e( '[Reset Order to Alphabetical]', 'dev-debug-tools' ); ?></a>
+    </div>
+<?php endif; ?>

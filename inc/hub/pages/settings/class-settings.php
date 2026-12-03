@@ -76,6 +76,13 @@ class Settings {
                 'default' => get_option( 'time_format', 'F j, Y g:i a T' ), 
             ]; 
 
+            $fields[ 'tool_usage_tracking' ] = [ 
+                'title'   => __( 'Track Tool Usage', 'dev-debug-tools' ), 
+                'desc'    => __( 'Counts how often you open each tool, saved on this site only. After a tool is opened 5 times, you are offered to add it to your favorites. The counts are also included in the System Status Report. Turning this off stops counting and suggestions.', 'dev-debug-tools' ), 
+                'type'    => 'checkbox', 
+                'default' => true, 
+            ]; 
+
             $fields[ 'open_nav_new_tab' ] = [ 
                 'title'   => __( 'Open Nav Links in New Tab', 'dev-debug-tools' ), 
                 'desc'    => __( 'When navigating to a different page in the plugin from the dropdown navigation at the top right of the page, open the link in a new tab.', 'dev-debug-tools' ), 
@@ -102,7 +109,10 @@ class Settings {
      */
     public static function logging_options() : array {
         // Activities
-        if ( ! class_exists( 'Activity_Log' ) ) {
+        if ( ! class_exists( __NAMESPACE__ . '\Logs' ) ) {
+            require_once Bootstrap::path( 'inc/hub/pages/tools/logs/class-logs.php' );
+        }
+        if ( ! class_exists( __NAMESPACE__ . '\Activity_Log' ) ) {
             require_once Bootstrap::path( 'inc/hub/pages/tools/logs/class-activity.php' );
         }
         $activities = Activity_Log::activities();
@@ -265,9 +275,34 @@ class Settings {
                 'fields' => [
                     'syntax_checker' => [
                         'title'      => __( 'Enable Syntax Checker', 'dev-debug-tools' ),
-                        'desc'       => __( 'Check edits on the WP-Config and HTACCESS tools before saving. Errors, such as broken syntax or missing required lines, block the save. Warnings, such as risky functions, can be reviewed and saved anyway. It is not recommended to disable this unless you have a specific reason. If disabled, use those tools at your own risk.', 'dev-debug-tools' ),
+                        'desc'       => __( 'Check edits on the WP-Config, HTACCESS and USER.INI tools before saving. Errors, such as broken syntax or missing required lines, block the save. Warnings, such as risky functions, can be reviewed and saved anyway. It is not recommended to disable this unless you have a specific reason. If disabled, use those tools at your own risk.', 'dev-debug-tools' ),
                         'type'       => 'checkbox',
                         'default'    => true,
+                    ],
+                    'backups_keep' => [
+                        'title'      => __( 'Backups to Keep', 'dev-debug-tools' ),
+                        'desc'       => __( 'Each save in the WP-Config, HTACCESS and USER.INI tools creates a backup first. After each save, the oldest backups beyond this number are deleted for that file. Set to 0 to keep all backups. Existing older backups are removed the next time you save.', 'dev-debug-tools' ),
+                        'type'       => 'number',
+                        'default'    => 3,
+                    ],
+                ]
+            ],
+            'debug_toggle' => [
+                'label' => __( 'Debug Switch', 'dev-debug-tools' ),
+                'desc'  => __( 'The WP_DEBUG switch on the Dashboard adds these lines to wp-config.php when turned on, and removes them when turned off. A backup is made each time, like any other save in the WP-Config tool. Lines that were already in the file are changed in place and put back the way they were when the switch is turned off.', 'dev-debug-tools' ),
+                'fields' => [
+                    'debug_toggle_snippets' => [
+                        'title'      => __( 'Options to Switch', 'dev-debug-tools' ),
+                        'desc'       => __( 'Choose which WP-Config snippets the switch manages. WP_DEBUG is always included.', 'dev-debug-tools' ),
+                        'type'       => 'checkboxes',
+                        'choices'    => DebugToggle::choices(),
+                        'default'    => [ 'debug_mode', 'debug_log', 'debug_display' ],
+                    ],
+                    'debug_toggle_auto_off' => [
+                        'title'      => __( 'Turn Off Automatically After (Minutes)', 'dev-debug-tools' ),
+                        'desc'       => __( 'Turns debugging off by itself after this many minutes so it is not left on by accident. Set to 0 to leave it on until you turn it off. This uses WP-Cron, so it runs on the next page load after the time is up.', 'dev-debug-tools' ),
+                        'type'       => 'number',
+                        'default'    => 0,
                     ],
                 ]
             ],
@@ -365,6 +400,18 @@ class Settings {
                         'type'       => 'checkbox',
                         'default'    => true,
                     ]
+                ]
+            ],
+            'userini' => [
+                'label' => __( 'USER.INI', 'dev-debug-tools' ),
+                'desc'  => __( 'PHP reads a <code>.user.ini</code> file from the folder of the script it runs and from every folder above it, up to the server\'s document root. Most sites only need the one in the WordPress root.', 'dev-debug-tools' ),
+                'fields' => [
+                    'userini_paths' => [
+                        'title'      => __( '.user.ini Files', 'dev-debug-tools' ),
+                        'desc'       => __( 'The files you want to manage in the USER.INI tool. Paths are relative to the WordPress root, so use <code>../.user.ini</code> for the folder above it. A full path that starts with the WordPress root also works. The folder must be inside the WordPress root or the server\'s document root, and the file must be named <code>.user.ini</code>.', 'dev-debug-tools' ),
+                        'type'       => 'path_plus',
+                        'default'    => '.user.ini',
+                    ],
                 ]
             ]
         ];
@@ -507,6 +554,18 @@ class Settings {
                         'desc'    => __( 'Also alert when the score drops by at least this many points since the last run. Enter 0 to alert only on new failures.', 'dev-debug-tools' ),
                         'type'    => 'number',
                         'default' => 10,
+                    ],
+                ],
+            ],
+            'requests' => [
+                'label'  => __( 'Requests', 'dev-debug-tools' ),
+                'fields' => [
+                    'security_checks_timeout' => [
+                        'title'   => __( 'Request Timeout (Seconds)', 'dev-debug-tools' ),
+                        /* translators: 1: default seconds, 2: maximum seconds */
+                        'desc'    => sprintf( __( 'How long each check waits for a response from this site or from WordPress.org before giving up. Default %1$d, maximum %2$d. Raise it if checks fail with timeout errors on a slow server.', 'dev-debug-tools' ), SecurityChecks::DEFAULT_TIMEOUT, SecurityChecks::MAX_TIMEOUT ),
+                        'type'    => 'number',
+                        'default' => SecurityChecks::DEFAULT_TIMEOUT,
                     ],
                 ],
             ],

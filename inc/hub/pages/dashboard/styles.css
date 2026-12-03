@@ -73,6 +73,119 @@
     color: #ffffff;
 }
 
+#ddtt-debug-info.partial .ddtt-debug-info-value {
+    background: var(--color-warning);
+    color: #000000;
+}
+
+#ddtt-debug-info {
+    max-width: 260px;
+}
+
+.ddtt-debug-info-note {
+    padding: 6px 10px;
+    font-size: 12px;
+    text-align: center;
+    color: var(--color-text-secondary);
+}
+
+.ddtt-debug-info-note:empty {
+    display: none;
+}
+
+.ddtt-debug-switch {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    cursor: pointer;
+}
+
+#ddtt-debug-info .ddtt-debug-switch input[type="checkbox"],
+#ddtt-debug-info .ddtt-debug-switch input[type="checkbox"]:checked,
+#ddtt-debug-info .ddtt-debug-switch input[type="checkbox"]:disabled {
+    position: absolute !important;
+    opacity: 0 !important;
+    width: 1px !important;
+    height: 1px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    appearance: none !important;
+    -webkit-appearance: none !important;
+    box-shadow: none !important;
+    background: transparent !important;
+    pointer-events: none;
+}
+
+#ddtt-debug-info .ddtt-debug-switch input[type="checkbox"]::before,
+#ddtt-debug-info .ddtt-debug-switch input[type="checkbox"]::after {
+    display: none !important;
+    content: none !important;
+}
+
+.ddtt-debug-spinner {
+    display: none;
+    width: 16px;
+    height: 16px;
+    font-size: 16px;
+    animation: ddtt-rotate-icon 1s linear infinite;
+}
+
+#ddtt-debug-info.ddtt-saving .ddtt-debug-spinner {
+    display: inline-block;
+}
+
+.ddtt-debug-warning {
+    color: var(--color-warning);
+}
+
+.ddtt-debug-warning .dashicons {
+    font-size: 16px;
+    width: 16px;
+    height: 16px;
+    vertical-align: text-bottom;
+}
+
+.ddtt-debug-switch-track {
+    position: relative;
+    width: 38px;
+    height: 20px;
+    border-radius: 10px;
+    background: rgba(0, 0, 0, 0.35);
+    transition: background 0.15s;
+}
+
+.ddtt-debug-switch-track::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #ffffff;
+    transition: transform 0.15s;
+}
+
+.ddtt-debug-switch input:checked + .ddtt-debug-switch-track::after {
+    transform: translateX( 18px );
+}
+
+.ddtt-debug-switch input:focus-visible + .ddtt-debug-switch-track {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+}
+
+.ddtt-debug-switch input:disabled + .ddtt-debug-switch-track {
+    opacity: 0.5;
+}
+
+.ddtt-debug-switch input:disabled ~ .ddtt-debug-switch-text {
+    opacity: 0.7;
+}
+
 
 /* Blocks */
 

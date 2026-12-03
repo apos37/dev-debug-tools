@@ -1298,6 +1298,26 @@ class Helpers {
 
 
     /**
+     * Keep PHP and log files in a folder from being requested through the web (Apache only)
+     *
+     * @param string $dir
+     * @return void
+     */
+    public static function protect_folder( string $dir ) : void {
+        $files = [
+            'index.php' => "<?php\n// Silence is golden.\n",
+            '.htaccess' => "<IfModule mod_authz_core.c>\n<FilesMatch \"\\.(php\\d?|phtml|phar|phps|pht|log)$\">\nRequire all denied\n</FilesMatch>\n</IfModule>\n<IfModule !mod_authz_core.c>\n<FilesMatch \"\\.(php\\d?|phtml|phar|phps|pht|log)$\">\nDeny from all\n</FilesMatch>\n</IfModule>\n",
+        ];
+
+        foreach ( $files as $name => $contents ) {
+            if ( ! file_exists( $dir . $name ) ) {
+                file_put_contents( $dir . $name, $contents ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+            }
+        }
+    } // End protect_folder()
+
+
+    /**
      * Security headers shared by the htaccess and wp-config snippets.
      *
      * @return array
@@ -1873,10 +1893,11 @@ class Helpers {
     /**
      * Get the contents of a file.
      *
-     * @param string $relative_path The relative path to the file.
+     * @param string $relative_path The path relative to ABSPATH, or the full path when $is_absolute is true.
+     * @param bool   $is_absolute   Whether the path is already a full path.
      * @return string|WP_Error
      */
-    public static function get_file_contents( $relative_path ) {
+    public static function get_file_contents( $relative_path, $is_absolute = false ) {
         global $wp_filesystem;
 
         if ( ! function_exists( 'request_filesystem_credentials' ) ) {
@@ -1891,7 +1912,7 @@ class Helpers {
             return new \WP_Error( 'filesystem_missing', __( 'Filesystem object is not available.', 'dev-debug-tools' ) );
         }
 
-        $abs_path = ABSPATH . ltrim( $relative_path, '/' );
+        $abs_path = $is_absolute ? $relative_path : ABSPATH . ltrim( $relative_path, '/' );
 
         if ( ! $wp_filesystem->exists( $abs_path ) ) {
             return new \WP_Error( 'file_not_found', __( 'File not found.', 'dev-debug-tools' ) );

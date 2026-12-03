@@ -44,6 +44,19 @@ $highlight_args = $current_subsection == 'activity' ? Activity_Log::highlight_ar
 
 <div class="ddtt-sections-with-sidebar">
     <section id="ddtt-log-viewer-section" class="ddtt-section-content" data-subsection="<?php echo esc_attr( $current_subsection ); ?>">
+        <?php if ( $current_subsection === 'activity' && Helpers::is_nginx() && ! Activity_Log::log_location()[ 'outside' ] ) : ?>
+            <p class="ddtt-notice-inline ddtt-warning">
+                <strong><?php esc_html_e( 'Caution:', 'dev-debug-tools' ); ?></strong>
+                <?php
+                $uploads_path = trailingslashit( (string) wp_parse_url( wp_upload_dir()[ 'baseurl' ], PHP_URL_PATH ) );
+                echo wp_kses( sprintf(
+                    /* translators: %s: nginx rule */
+                    __( 'This server runs nginx, which ignores .htaccess files, and the activity log could not be saved outside the web root, so it is stored in the uploads folder where anyone with its URL can download it. Ask your host to add this to the nginx config: %s', 'dev-debug-tools' ),
+                    '<code>location ~* ' . esc_html( $uploads_path ) . 'dev-debug-tools/.*\.log$ { deny all; }</code>'
+                ), [ 'code' => [] ] );
+                ?>
+            </p>
+        <?php endif; ?>
         <?php 
         if ( method_exists( Logs::class, 'render_log' ) ) {
             Logs::render_log( $current_subsection, $log_viewer_customizations );

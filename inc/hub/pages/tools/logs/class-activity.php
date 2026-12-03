@@ -215,8 +215,7 @@ class Activity_Log {
         }
 
         // Paths
-        $upload_dir = wp_upload_dir();
-        $this->log_directory_path = trailingslashit( $upload_dir[ 'basedir' ] ) . Bootstrap::textdomain() . '/';
+        $this->log_directory_path = self::log_location( true )[ 'dir' ];
         $this->log_file_path = $this->log_directory_path . $this->log_filename;
 
         // Initialize the filesystem
@@ -1721,6 +1720,92 @@ class Activity_Log {
             }
         }
     } // End resetting_password()
+
+
+    /**
+     * Folder that holds the activity log
+     *
+     * A folder above the web root when PHP can write there, so browsers cannot request it on any
+     * server. Otherwise the uploads folder, which only Apache can protect.
+     *
+     * @param bool $create Whether to pick, create and save the folder. Only the logger needs this.
+     * @return array [ 'dir' => string with trailing slash, 'outside' => bool ]
+     */
+    public static function log_location( bool $create = false ) : array {
+        static $location = null;
+        if ( $location !== null ) {
+            return $location;
+        }
+
+        $upload_dir = wp_upload_dir();
+        $uploads_dir = trailingslashit( $upload_dir[ 'basedir' ] ) . Bootstrap::textdomain() . '/';
+        $saved = (string) get_option( 'ddtt_activity_log_dir', '' );
+
+        if ( $saved !== '' && is_dir( $saved ) ) {
+            return $location = [ 'dir' => trailingslashit( wp_normalize_path( $saved ) ), 'outside' => self::is_outside_web_root( $saved ) ];
+        }
+
+        if ( ! $create || empty( $_SERVER[ 'DOCUMENT_ROOT' ] ) ) {
+            return [ 'dir' => $uploads_dir, 'outside' => false ];
+        }
+
+        $host = sanitize_file_name( (string) wp_parse_url( home_url(), PHP_URL_HOST ) );
+        $outside_dir = trailingslashit( dirname( untrailingslashit( wp_normalize_path( ABSPATH ) ) ) ) . Bootstrap::textdomain() . '-' . $host . '/';
+        $dir = $uploads_dir;
+
+        if ( self::is_outside_web_root( $outside_dir ) && wp_mkdir_p( $outside_dir ) && wp_is_writable( $outside_dir ) ) {
+            $dir = $outside_dir;
+            self::move_old_log( $uploads_dir, $outside_dir );
+        } else {
+            wp_mkdir_p( $uploads_dir );
+            Helpers::protect_folder( $uploads_dir );
+        }
+
+        update_option( 'ddtt_activity_log_dir', $dir, false );
+
+        return $location = [ 'dir' => $dir, 'outside' => $dir === $outside_dir ];
+    } // End log_location()
+
+
+    /**
+     * Whether a folder is outside both the document root and the WordPress folder
+     *
+     * @param string $dir
+     * @return bool False when the document root is unknown, so nothing is assumed to be safe.
+     */
+    public static function is_outside_web_root( string $dir ) : bool {
+        $document_root = ! empty( $_SERVER[ 'DOCUMENT_ROOT' ] ) ? realpath( sanitize_text_field( wp_unslash( $_SERVER[ 'DOCUMENT_ROOT' ] ) ) ) : false;
+        if ( ! $document_root ) {
+            return false;
+        }
+
+        $dir = trailingslashit( wp_normalize_path( $dir ) );
+
+        foreach ( [ $document_root, ABSPATH ] as $root ) {
+            if ( str_starts_with( $dir, trailingslashit( wp_normalize_path( $root ) ) ) ) {
+                return false;
+            }
+        }
+
+        return true;
+    } // End is_outside_web_root()
+
+
+    /**
+     * Move a log file saved in the uploads folder by older versions
+     *
+     * @param string $old_dir
+     * @param string $new_dir
+     * @return void
+     */
+    private static function move_old_log( string $old_dir, string $new_dir ) : void {
+        $old = $old_dir . 'activity.log';
+        $new = $new_dir . 'activity.log';
+
+        if ( is_file( $old ) && ! file_exists( $new ) && copy( $old, $new ) ) {
+            wp_delete_file( $old );
+        }
+    } // End move_old_log()
 
 
     /**

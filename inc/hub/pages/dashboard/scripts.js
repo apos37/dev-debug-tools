@@ -47,6 +47,41 @@ jQuery( document ).ready( function( $ ) {
 
 
     /**
+     * Debug switch
+     */
+    const debugToggle = $( '#ddtt-debug-toggle' );
+    const debugNote   = $( '#ddtt-debug-note' );
+    const debugInfo   = $( '#ddtt-debug-info' );
+
+    debugToggle.on( 'change', function() {
+        const enable = debugToggle.is( ':checked' );
+
+        debugToggle.prop( 'disabled', true );
+        debugInfo.addClass( 'ddtt-saving' );
+        debugNote.text( '' );
+
+        $.post( ajaxurl, {
+            action: 'ddtt_debug_toggle',
+            nonce: ddtt_dashboard.toggle_nonce,
+            enable: enable ? 1 : 0
+        }, function( response ) {
+            if ( response.success ) {
+                window.location.reload();
+                return;
+            }
+
+            debugInfo.removeClass( 'ddtt-saving' );
+            debugToggle.prop( { checked: ! enable, disabled: false } );
+            debugNote.text( response.data?.message || ddtt_dashboard.i18n.toggle_fail );
+        } ).fail( function() {
+            debugInfo.removeClass( 'ddtt-saving' );
+            debugToggle.prop( { checked: ! enable, disabled: false } );
+            debugNote.text( ddtt_dashboard.i18n.toggle_fail );
+        } );
+    } );
+
+
+    /**
      * Check Issues
      */
     const checkButton = $( '#ddtt-check-issues-button' );

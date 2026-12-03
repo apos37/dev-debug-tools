@@ -1,5 +1,21 @@
 /* Tools Dashboard */
 
+#ddtt-tools-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 1.25rem;
+    margin-top: 1rem;
+    font-size: 0.7rem;
+}
+
+#ddtt-tools-actions a {
+    text-decoration: none;
+}
+
+#ddtt-reset-tools {
+    color: var(--color-error) !important;
+}
+
 #ddtt-tools-section {
     margin: 2rem 0;
     padding: 0 1rem;

@@ -8,7 +8,7 @@ if ( ! defined( 'ABSPATH' ) ) exit;
 require_once Bootstrap::path( 'inc/hub/pages/tools/' . $this_tool_slug . '/class-' . $this_tool_slug . '.php' );
 $editor = FileEditor::instance( $this_abspath );
 $viewer_customizations = filter_var_array( get_option( 'ddtt_' . $this_shortname . '_viewer_customizations', [] ), FILTER_SANITIZE_SPECIAL_CHARS );
-$raw_contents = Helpers::get_file_contents( $this_filename );
+$raw_contents = Helpers::get_file_contents( $this_abspath, true );
 
 // Colors
 $colors = $editor->colors( $viewer_customizations );

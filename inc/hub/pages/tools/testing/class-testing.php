@@ -18,6 +18,14 @@ class Testing {
 
 
     /**
+     * Option holding the last test code
+     *
+     * @var string
+     */
+    const CODE_OPTION = 'ddtt_testing_code';
+
+
+    /**
      * The single instance of the class
      *
      * @var self|null
@@ -55,35 +63,12 @@ class Testing {
     public static function render_output() {
         $output = '';
         $errors = [];
+        $content = self::get_saved_code();
 
-        $upload_dir = wp_upload_dir();
-        $ddtt_dir   = trailingslashit( $upload_dir[ 'basedir' ] ) . 'dev-debug-tools/';
-
-        // Initialize WP Filesystem
-        if ( ! function_exists( 'WP_Filesystem' ) ) {
-            require_once ABSPATH . 'wp-admin/includes/file.php';
-        }
-
-        if ( WP_Filesystem() ) {
-            global $wp_filesystem;
-
-            $user_id   = get_current_user_id();
-            $temp_file = $ddtt_dir . 'ddtt_test_' . $user_id . '.php';
-
-            if ( $wp_filesystem->exists( $temp_file ) ) {
-
-                // Capture output safely
-                ob_start();
-                try {
-                    include $temp_file;
-                } catch ( \Throwable $e ) {
-                    $errors[] = [
-                        'message' => $e->getMessage(),
-                        'line'    => $e->getLine(),
-                    ];
-                }
-                $output = ob_get_clean();
-            }
+        if ( trim( $content ) !== '' ) {
+            $result = self::run_code( $content );
+            $output = $result[ 'output' ];
+            $errors = $result[ 'errors' ];
         }
         ?>
         <section id="ddtt-test-output-section">
@@ -120,26 +105,7 @@ class Testing {
      * Render the code box
      */
     public static function render_code_box() {
-        $content = '';
-
-        $upload_dir = wp_upload_dir();
-        $ddtt_dir   = trailingslashit( $upload_dir[ 'basedir' ] ) . 'dev-debug-tools/';
-
-        // Initialize WP Filesystem
-        if ( ! function_exists( 'WP_Filesystem' ) ) {
-            require_once ABSPATH . 'wp-admin/includes/file.php';
-        }
-
-        if ( WP_Filesystem() ) {
-            global $wp_filesystem;
-
-            $user_id   = get_current_user_id();
-            $temp_file = $ddtt_dir . 'ddtt_test_' . $user_id . '.php';
-
-            if ( $wp_filesystem->exists( $temp_file ) ) {
-                $content = $wp_filesystem->get_contents( $temp_file );
-            }
-        }
+        $content = self::get_saved_code();
         ?>
         <section id="ddtt-code-box">
             <h3><?php esc_html_e( 'Enter your code here:', 'dev-debug-tools' ); ?></h3>
@@ -353,56 +319,16 @@ class Testing {
 
         $content = isset( $_POST[ 'content' ] ) ? wp_unslash( $_POST[ 'content' ] ) : ''; // phpcs:ignore
 
-        $errors = [];
         $output = [];
+        $errors = [];
 
-        // Permanent uploads folder path
-        $upload_dir = wp_upload_dir();
-        $ddtt_dir   = trailingslashit( $upload_dir[ 'basedir' ] ) . 'dev-debug-tools/';
+        update_option( self::CODE_OPTION, $content, false );
 
-        // Initialize WP Filesystem
-        if ( ! function_exists( 'WP_Filesystem' ) ) {
-            require_once ABSPATH . 'wp-admin/includes/file.php';
-        }
-
-        if ( ! WP_Filesystem( null, null, null, null, null ) ) {
-            wp_send_json_error( 'filesystem_unavailable' );
-        }
-
-        global $wp_filesystem;
-
-        // Create directory if it doesn't exist
-        if ( ! $wp_filesystem->is_dir( $ddtt_dir ) ) {
-            $wp_filesystem->mkdir( $ddtt_dir );
-        }
-
-        // User-specific file
-        $user_id   = get_current_user_id();
-        $temp_file = $ddtt_dir . 'ddtt_test_' . $user_id . '.php';
-
-        if ( trim( $content ) === '' ) {
-            // Delete temp file if content is empty
-            if ( $wp_filesystem->exists( $temp_file ) ) {
-                $wp_filesystem->delete( $temp_file );
-            }
-        } else {
-            // Save content using WP Filesystem
-            $wp_filesystem->put_contents( $temp_file, $content, FS_CHMOD_FILE );
-
-            // Execute PHP + capture output
-            ob_start();
-            try {
-                include $temp_file;
-            } catch ( \Throwable $e ) {
-                $errors[] = [
-                    'message' => $e->getMessage(),
-                    'line'    => $e->getLine(),
-                ];
-            }
-            $captured = ob_get_clean();
-
-            if ( $captured !== '' ) {
-                $output = explode( "\n", $captured );
+        if ( trim( $content ) !== '' ) {
+            $result = self::run_code( $content );
+            $errors = $result[ 'errors' ];
+            if ( $result[ 'output' ] !== '' ) {
+                $output = explode( "\n", $result[ 'output' ] );
             }
         }
 
@@ -575,6 +501,65 @@ class Testing {
 
         return $slugs;
     } // End get_author_plugin_slugs()
+
+
+    /**
+     * Get the saved test code, and move over any file saved by older versions
+     *
+     * @return string
+     */
+    public static function get_saved_code() : string {
+        $code = get_option( self::CODE_OPTION, null );
+        if ( is_string( $code ) ) {
+            return $code;
+        }
+
+        $upload_dir = wp_upload_dir();
+        $dir = trailingslashit( $upload_dir[ 'basedir' ] ) . 'dev-debug-tools/';
+        $own_file = $dir . 'ddtt_test_' . get_current_user_id() . '.php';
+        $code = is_file( $own_file ) ? (string) file_get_contents( $own_file ) : ''; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+
+        foreach ( (array) glob( $dir . 'ddtt_test_*.php' ) as $old_file ) {
+            wp_delete_file( $old_file );
+        }
+
+        update_option( self::CODE_OPTION, $code, false );
+
+        return $code;
+    } // End get_saved_code()
+
+
+    /**
+     * Run test code from a temporary file that is deleted right after
+     *
+     * @param string $content
+     * @return array [ 'output' => string, 'errors' => array ]
+     */
+    private static function run_code( string $content ) : array {
+        $errors = [];
+        $temp_file = wp_tempnam( 'ddtt-test' );
+
+        if ( ! $temp_file || false === file_put_contents( $temp_file, $content ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+            return [ 'output' => '', 'errors' => [ [ 'message' => __( 'A temporary file could not be created to run the code.', 'dev-debug-tools' ), 'line' => 0 ] ] ];
+        }
+
+        register_shutdown_function( 'wp_delete_file', $temp_file );
+
+        ob_start();
+        try {
+            include $temp_file;
+        } catch ( \Throwable $e ) {
+            $errors[] = [
+                'message' => $e->getMessage(),
+                'line'    => $e->getLine(),
+            ];
+        } finally {
+            wp_delete_file( $temp_file );
+        }
+        $output = (string) ob_get_clean();
+
+        return [ 'output' => $output, 'errors' => $errors ];
+    } // End run_code()
 
 
     /**

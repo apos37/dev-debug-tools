@@ -283,6 +283,31 @@ body.dev-debug-tools {
     text-decoration: underline;
 }
 
+.ddtt-tool-suggestion {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin: 0 0 20px;
+    padding: 10px 16px;
+    border: 1px solid var(--color-border);
+    border-radius: 4px;
+    background: var(--color-bg-main);
+}
+
+.ddtt-tool-suggestion-text {
+    flex: 1 1 auto;
+}
+
+.ddtt-tool-suggestion-dismiss {
+    background: none;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    text-decoration: underline;
+    color: inherit;
+}
+
 #ddtt-header-messages {
     margin: 1rem 30px 0 10px;
 }
@@ -961,6 +986,30 @@ body.dev-debug-tools {
     border-radius: 50%;
     animation: ddtt-spin 0.6s linear infinite;
     vertical-align: middle;
+}
+
+.ddtt-button .ddtt-spinner {
+    border-color: rgba(255, 255, 255, 0.4);
+    border-top-color: #fff;
+}
+
+.ddtt-loading-spinner {
+    display: inline-block;
+    width: 22px;
+    height: 22px;
+    border: 3px solid rgba(128, 128, 128, 0.35);
+    border-top-color: #2271b1;
+    border-radius: 50%;
+    animation: ddtt-spin 0.8s linear infinite;
+    vertical-align: middle;
+}
+
+.ddtt-loading-spinner[hidden] {
+    display: none;
+}
+
+#ddtt-hub #ddtt-header-menu .ddtt-loading-spinner {
+    margin-right: 0.75rem;
 }
 
 @keyframes ddtt-spin {
